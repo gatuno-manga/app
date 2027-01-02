@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Core/Atom/Livro/Capa origin flag, language zh-TW: 28 x 20 dp, the corners are clipped where it is drawn.
+     Drawn for this app from the official proportions of the flag. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="20dp"
+    android:viewportWidth="28"
+    android:viewportHeight="20">
+    <path
+        android:fillColor="#FFFE0000"
+        android:pathData="M0,0h28v20h-28z" />
+    <path
+        android:fillColor="#FF000095"
+        android:pathData="M0,0h14v10h-14z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M7,1.25L7.5,3.13L8.88,1.75L8.37,3.63L10.25,3.12L8.87,4.5L10.75,5L8.87,5.5L10.25,6.88L8.37,6.37L8.88,8.25L7.5,6.87L7,8.75L6.5,6.87L5.13,8.25L5.63,6.37L3.75,6.88L5.13,5.5L3.25,5L5.13,4.5L3.75,3.12L5.63,3.63L5.12,1.75L6.5,3.13z" />
+    <path
+        android:fillColor="#FF000095"
+        android:pathData="M4.88,5a2.12,2.12 0 1,0 4.25,0a2.12,2.12 0 1,0 -4.25,0z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5.12,5a1.88,1.88 0 1,0 3.75,0a1.88,1.88 0 1,0 -3.75,0z" />
+</vector>

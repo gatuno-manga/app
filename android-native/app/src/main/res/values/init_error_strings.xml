@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_init_error_title">Gatuno could not start</string>
+    <string name="app_init_error_title">Could not start Gatuno</string>
+    <string name="app_init_error_explanation">The app ran into a problem opening the data on this device. You can try again or export the logs.</string>
     <string name="app_init_error_recovery_storage_full">The device is out of storage, so the server change could not be finished. Free some space and try again.</string>
     <string name="app_init_error_recovery_input_output">The app\'s files could not be moved, so the server change could not be finished. Try again.</string>
     <string name="app_init_error_recovery_secret_store">The saved sign-in could not be deleted, so the server change could not be finished. Try again.</string>

@@ -28,21 +28,31 @@ import com.gatuno.designsystem.components.ShellIcons
 import com.gatuno.designsystem.components.atoms.AppButton
 import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
+import com.gatuno.designsystem.components.organisms.AppTopBar
+import com.gatuno.designsystem.components.organisms.BackAction
 import com.gatuno.designsystem.theme.GatunoSpacing
+import com.gatuno.designsystem.theme.LocalGatunoColors
 
 /** The widest the text column gets; narrower windows fill it. */
 private val ColumnMaxWidth = 480.dp
 
+/** What the error screen says. [barTitle] is that of its top bar, for a screen that has one. */
+internal data class ShellErrorWords(
+    val title: String,
+    val message: String,
+    val barTitle: String? = null,
+)
+
 /**
- * The error screen of the shell (`HOME-C18`, `HOME-R6`): a title, a [message], a back arrow with a
+ * The error screen of the shell (`HOME-C18`, `HOME-R6`): a title, a message, a back arrow with a
  * tooltip and a label (`HOME-G6`) and a button to home. The arrow and the button only call back
  * what the host gives; neither names a destination. Without [onBack] no arrow is drawn (the fatal
- * state has nothing to go back to); without [onHome] no button is drawn.
+ * state has nothing to go back to); without [onHome] no button is drawn. With a [ShellErrorWords.barTitle] the arrow
+ * is that of a top bar with that title.
  */
 @Composable
 internal fun ShellErrorScreen(
-    title: String,
-    message: String,
+    words: ShellErrorWords,
     modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
     onHome: (() -> Unit)? = null,
@@ -51,7 +61,11 @@ internal fun ShellErrorScreen(
     @Suppress("atoms-location/warning")
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
-            if (onBack != null) {
+            val barTitle = words.barTitle
+            if (barTitle != null) {
+                val back = onBack?.let { BackAction(stringResource(R.string.app_shell_error_back), it) }
+                AppTopBar(barTitle, Modifier.align(Alignment.TopStart), back)
+            } else if (onBack != null) {
                 AppIconButton(
                     icon = ShellIcons.Back,
                     contentDescription = stringResource(R.string.app_shell_error_back),
@@ -59,15 +73,14 @@ internal fun ShellErrorScreen(
                     modifier = Modifier.align(Alignment.TopStart).padding(GatunoSpacing.sm),
                 )
             }
-            ErrorColumn(title, message, onHome, Modifier.align(Alignment.Center))
+            ErrorColumn(words, onHome, Modifier.align(Alignment.Center))
         }
     }
 }
 
 @Composable
 private fun ErrorColumn(
-    title: String,
-    message: String,
+    words: ShellErrorWords,
     onHome: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
@@ -82,14 +95,24 @@ private fun ErrorColumn(
         verticalArrangement = Arrangement.spacedBy(GatunoSpacing.lg),
     ) {
         Text(
-            text = title,
+            text = words.title,
             modifier = Modifier.semantics { heading() },
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.titleLarge,
             textAlign = TextAlign.Center,
         )
-        Text(text = message, style = MaterialTheme.typography.bodyLarge, textAlign = TextAlign.Center)
+        Message(words.message)
         if (onHome != null) {
             AppButton(ButtonLabel(stringResource(R.string.app_shell_error_home)), onHome)
         }
     }
+}
+
+@Composable
+private fun Message(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyLarge,
+        color = LocalGatunoColors.current.textSecondary,
+        textAlign = TextAlign.Center,
+    )
 }

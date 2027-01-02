@@ -87,6 +87,7 @@ internal val Book =
         sensitiveContent = emptyList(),
         bookType = BookDetailsBookType.MANGA,
         publicationYear = 2021u,
+        originalLanguage = null,
         chapterCount = 120u,
     )
 

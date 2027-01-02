@@ -83,14 +83,11 @@ internal val HouseIcon: ImageVector =
         "M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
     )
 
-/** Lucide `library` (ISC), for the library tab. */
-internal val LibraryIcon: ImageVector =
+/** Lucide `bookmark` (ISC), for the library tab. */
+internal val BookmarkIcon: ImageVector =
     lucide(
-        "Library",
-        "m16 6 4 14",
-        "M12 6v14",
-        "M8 8v12",
-        "M4 4v16",
+        "Bookmark",
+        "m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z",
     )
 
 /** Lucide `book-open` (ISC), for the browse tab. */
@@ -126,7 +123,7 @@ internal val SettingsIcon: ImageVector =
 /** The Lucide glyphs the shell draws, for a host that builds its tabs and its back action. */
 object ShellIcons {
     val Home: ImageVector get() = HouseIcon
-    val Library: ImageVector get() = LibraryIcon
+    val Library: ImageVector get() = BookmarkIcon
     val Browse: ImageVector get() = BookOpenIcon
     val Back: ImageVector get() = ArrowLeftIcon
 

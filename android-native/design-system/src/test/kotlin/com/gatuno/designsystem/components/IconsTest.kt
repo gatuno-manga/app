@@ -78,4 +78,9 @@ class IconsTest {
             }
         }
     }
+
+    @Test
+    fun `the tab of the library is the bookmark`() {
+        assertEquals("Bookmark", ShellIcons.Library.name.substringAfterLast('.'))
+    }
 }

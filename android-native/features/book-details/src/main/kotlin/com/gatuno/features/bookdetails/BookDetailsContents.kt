@@ -92,6 +92,7 @@ internal data class BookTexts(
     val sensitive: List<String>,
     val tags: List<String>,
     val synopsis: String?,
+    val originalLanguage: String?,
 )
 
 internal fun BookDetailsBook.texts(): BookTexts =
@@ -105,6 +106,7 @@ internal fun BookDetailsBook.texts(): BookTexts =
         sensitive = sensitiveContent.orEmpty(),
         tags = tags.map { it.name },
         synopsis = description?.trim()?.ifEmpty { null },
+        originalLanguage = originalLanguage,
     )
 
 internal fun BookDetailsBook.coverImage(): ImageResource? = cover?.let { ImageResource.Cover(bookId, it) }

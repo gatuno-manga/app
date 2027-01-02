@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Core/Atom/Livro/Capa origin flag, language ja: 28 x 20 dp, the corners are clipped where it is drawn. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="20dp"
+    android:viewportWidth="28"
+    android:viewportHeight="20">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M0,0h28v20h-28z" />
+    <path
+        android:fillColor="#FFBD002E"
+        android:pathData="M9,10a5,5 0 1,0 10,0a5,5 0 1,0 -10,0z" />
+</vector>

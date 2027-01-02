@@ -54,6 +54,7 @@ struct BookWire {
     #[serde(rename = "type")]
     book_type: Option<String>,
     publication: Option<u32>,
+    original_language_code: Option<String>,
     total_chapters: Option<u32>,
     created_at: Option<String>,
     updated_at: Option<String>,
@@ -181,6 +182,9 @@ fn book(wire: BookWire) -> Option<Book> {
         cover_metadata,
         book_type: wire.book_type.as_deref().map(BookType::from_name),
         publication: wire.publication,
+        original_language: wire
+            .original_language_code
+            .filter(|code| !code.trim().is_empty()),
         total_chapters: wire.total_chapters,
         created_at: wire.created_at.map(Timestamp::new),
         updated_at: wire.updated_at.map(Timestamp::new),

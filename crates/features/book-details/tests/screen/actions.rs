@@ -221,15 +221,19 @@ async fn selection_run() {
     screen.start_selection(Some(chapter(3)));
     screen.toggle_selected(&chapter(1));
     screen.toggle_selected(&chapter(2));
-    let all = details_where(&screen, picking(3)).await.shelf.selected;
-    same(all, Some(mixed()));
+    // The count of the picked is there before what is known of their downloads is.
+    details_where(&screen, |details| details.shelf.selected == Some(mixed())).await;
     screen.toggle_selected(&chapter(2));
     details_where(&screen, picking(2)).await;
     screen.act_on_selection(Request::Delete);
-    let after = details_where(&screen, downloading(0, None)).await;
-    same(after.shelf.selected, None);
-    same(row(&after, 1).download, Some(DownloadState::QUEUED));
-    same(row(&after, 2).download, None);
+    // Chapter 1 loses its download, chapter 2 keeps its own, and the mode ends: in any order.
+    details_where(&screen, |details| {
+        details.shelf.selected.is_none()
+            && downloading(0, None)(details)
+            && downloading(1, Some(DownloadState::QUEUED))(details)
+            && downloading(2, None)(details)
+    })
+    .await;
 }
 
 /// Details with `count` chapters picked.

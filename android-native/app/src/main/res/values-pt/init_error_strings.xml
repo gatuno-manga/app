@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_init_error_title">O Gatuno não pôde iniciar</string>
+    <string name="app_init_error_title">Não foi possível iniciar o Gatuno</string>
+    <string name="app_init_error_explanation">O app encontrou um problema ao abrir os dados deste aparelho. Você pode tentar novamente ou exportar os logs.</string>
     <string name="app_init_error_recovery_storage_full">O aparelho está sem espaço, então a troca de servidor não pôde ser concluída. Libere espaço e tente novamente.</string>
     <string name="app_init_error_recovery_input_output">Os arquivos do app não puderam ser movidos, então a troca de servidor não pôde ser concluída. Tente novamente.</string>
     <string name="app_init_error_recovery_secret_store">O acesso salvo não pôde ser excluído, então a troca de servidor não pôde ser concluída. Tente novamente.</string>

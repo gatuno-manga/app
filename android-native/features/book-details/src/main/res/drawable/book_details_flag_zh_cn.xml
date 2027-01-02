@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Core/Atom/Bandeira, language zh-CN: 16 dp, the corners are clipped where it is drawn.
+     Drawn for this app from the official proportions of the flag. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="16dp"
+    android:height="16dp"
+    android:viewportWidth="16"
+    android:viewportHeight="16">
+    <path
+        android:fillColor="#FFEE1C25"
+        android:pathData="M0,0h16v16h-16z" />
+    <path
+        android:fillColor="#FFFFFF00"
+        android:pathData="M4,1.6L4.54,3.26L6.28,3.26L4.87,4.28L5.41,5.94L4,4.92L2.59,5.94L3.13,4.28L1.72,3.26L3.46,3.26zM7.31,2.01L7.7,1.57L7.4,1.07L7.93,1.3L8.31,0.86L8.26,1.44L8.8,1.67L8.23,1.8L8.18,2.38L7.88,1.88zM8.81,3.31L9.33,3.06L9.25,2.48L9.65,2.9L10.17,2.64L9.9,3.16L10.31,3.57L9.73,3.47L9.46,3.99L9.38,3.41zM8.83,5.38L9.41,5.36L9.57,4.8L9.77,5.35L10.35,5.33L9.89,5.68L10.09,6.23L9.61,5.91L9.15,6.26L9.31,5.7zM7.38,6.7L7.92,6.91L8.28,6.45L8.26,7.03L8.8,7.24L8.24,7.39L8.21,7.97L7.89,7.49L7.33,7.64L7.69,7.19z" />
+</vector>

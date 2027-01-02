@@ -38,4 +38,5 @@
     <string name="book_requests_form_refused">O servidor não aceitou o pedido. Confira os campos.</string>
     <string name="book_requests_form_forbidden">Sua conta não pode pedir livros.</string>
     <string name="book_requests_form_unconfirmed">O servidor não confirmou o pedido, que pode ter sido enviado. Confira seus pedidos antes de enviar de novo.</string>
+    <string name="book_requests_offline_banner">Offline: mostrando pedidos salvos</string>
 </resources>

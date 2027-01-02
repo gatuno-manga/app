@@ -34,13 +34,15 @@ private val IconSize = 18.dp
 /**
  * A strip that says the app is offline and the data on screen is saved data. It slides in and out
  * (instantly when the system turns animations off), is announced when it appears, and is left out
- * of semantics while it collapses, because it is no longer true.
+ * of semantics while it collapses, because it is no longer true. A page gives its own [message]
+ * with [OfflineBannerMessage].
  */
 @Composable
 fun OfflineBanner(
     visibility: BannerVisibility,
     modifier: Modifier = Modifier,
-) = SavedDataStrip(visibility, R.string.offline_banner_message, modifier)
+    @StringRes message: Int? = null,
+) = SavedDataStrip(visibility, message ?: R.string.offline_banner_message, modifier)
 
 /**
  * The [OfflineBanner] of saved data shown while the server is there: it refused for "too many

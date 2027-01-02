@@ -438,6 +438,8 @@ pub struct BookDetailsBook {
     pub book_type: Option<BookDetailsBookType>,
     /// The year of publication.
     pub publication_year: Option<u32>,
+    /// The BCP 47 tag of the language the book was first written in, when the server says it.
+    pub original_language: Option<String>,
     /// The chapter count the server states.
     pub chapter_count: Option<u32>,
 }
@@ -454,6 +456,7 @@ impl From<&model::BookInfo> for BookDetailsBook {
             sensitive_content: book.sensitive_content.clone(),
             book_type: book.book_type.map(BookDetailsBookType::from),
             publication_year: book.publication_year,
+            original_language: book.original_language.clone(),
             chapter_count: book.chapter_count,
         }
     }
