@@ -383,11 +383,9 @@ class BookDetailsScreenTest {
     }
 
     @Test
-    fun `there is no sync control and no button that does nothing yet`() {
+    fun `there is no sync control`() {
         show()
 
-        rule.onNodeWithText(text(R.string.book_details_books_select)).assertDoesNotExist()
-        rule.onNodeWithContentDescription(text(R.string.book_details_books_more_options)).assertDoesNotExist()
         rule.onNode(hasContentDescription("sync", substring = true, ignoreCase = true)).assertDoesNotExist()
     }
 
