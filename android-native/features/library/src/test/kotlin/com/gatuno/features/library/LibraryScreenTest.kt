@@ -12,6 +12,7 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -255,7 +256,7 @@ class LibraryScreenTest {
     @Test
     fun `no download is the empty view, which leads to the books`() {
         val fixture = show(loaded(content()))
-        rule.onNode(isHeading() and hasText("No chapters downloaded")).assertIsDisplayed()
+        assertShown("No chapters downloaded. Download them from the page of a book")
         rule.onNodeWithContentDescription("Download options").assertDoesNotExist()
         tap("Explore books")
         val books = Destination.Browse(LaunchIntent(focus = null, sort = null))
@@ -364,6 +365,79 @@ class LibraryScreenTest {
         assertNull(LibraryFeature().screen(Destination.SettingsHub))
     }
 
+    private fun openDeleteAll() {
+        rule.onNodeWithContentDescription("Download options").performClick()
+        rule.waitForIdle()
+        tap("Delete all downloads")
+    }
+
+    private fun openDeleteBook() {
+        options(1)
+        tap("Delete the downloads of the book")
+    }
+
+    private fun assertNoQuestion() = rule.onNode(hasText("Delete") and hasClickAction()).assertDoesNotExist()
+
+    private fun LibraryFixture.moveTo(next: DownloadsPageState) {
+        state = next
+        rule.waitForIdle()
+    }
+
+    /** Opens a question with [open], and has another user come [between] these states. */
+    private fun LibraryFixture.askAndLeave(
+        open: () -> Unit,
+        between: List<DownloadsPageState>,
+    ) {
+        val books = content(book(1), book(2))
+        moveTo(loaded(books))
+        open()
+        rule.onNode(hasText("Delete") and hasClickAction()).assertIsDisplayed()
+
+        // The same books, so that only the user tells the two pages apart.
+        (between + loaded(books.copy(viewer = BIA))).forEach {
+            moveTo(it)
+            assertNoQuestion()
+        }
+        // It is over for good, also when the first user is back.
+        moveTo(loaded(books))
+        assertNoQuestion()
+        assertEquals(emptyList<List<Any?>>(), asked())
+    }
+
+    @Test
+    fun `a question does not pass to the next user`() {
+        val fixture = show(loaded(content()))
+        listOf(::openDeleteAll, ::openDeleteBook).forEach {
+            fixture.askAndLeave(it, listOf(DownloadsPageState.Loading))
+        }
+    }
+
+    @Test
+    fun `nor when the page of the next user comes with nothing in between`() {
+        val fixture = show(loaded(content()))
+        listOf(::openDeleteAll, ::openDeleteBook).forEach { fixture.askAndLeave(it, emptyList()) }
+    }
+
+    @Test
+    fun `a question is there again after the process was recreated, for the same user alone`() {
+        val books = content(book(1), book(2))
+        val fixture = LibraryFixture(loaded(books))
+        val restoration = StateRestorationTester(rule)
+        fixture.show(rule) { restoration.setContent(it) }
+        openDeleteBook()
+        rule.runOnIdle { fixture.state = DownloadsPageState.Loading }
+        restoration.emulateSavedInstanceStateRestore()
+        rule.runOnIdle { fixture.state = loaded(books) }
+        rule.waitForIdle()
+        rule.onNodeWithText("Delete the downloads of Book 1?").assertIsDisplayed()
+
+        rule.runOnIdle { fixture.state = DownloadsPageState.Loading }
+        restoration.emulateSavedInstanceStateRestore()
+        rule.runOnIdle { fixture.state = loaded(books.copy(viewer = BIA)) }
+        rule.waitForIdle()
+        assertNoQuestion()
+    }
+
     @Test
     fun `an overlay is the same after it was saved`() {
         val overlays =
@@ -374,6 +448,8 @@ class LibraryScreenTest {
                 LibraryOverlay.BookOptions(bookId(1)),
                 LibraryOverlay.DeleteBook(bookId(2)),
             )
-        assertEquals(overlays, overlays.map { LibraryOverlay.restored(it.saved()) })
+        val open = overlays.map { OpenOverlay(it, ULong.MAX_VALUE) }
+        assertEquals(open, open.map { OpenOverlay.restored(it.saved()) })
+        assertNull(OpenOverlay.restored("Options"))
     }
 }

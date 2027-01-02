@@ -8,7 +8,7 @@ use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep_until};
 
 use crate::application::shared::{Inner, PACE, Shared};
-use crate::domain::{Cause, Item, Link, Page, Seen, Shelf, State, Unreadable, Watcher};
+use crate::domain::{Cause, Item, Link, Page, Seen, Shelf, State, Unreadable, Viewer, Watcher};
 
 /// What one read brought.
 struct Found {
@@ -21,7 +21,7 @@ struct Found {
 /// Reads at once, then again at every change, until the sources are gone or the page is closed.
 pub(super) async fn keep(shared: Arc<Shared>, mut wake: Watcher) {
     let mut going = Some(());
-    while going.is_some() {
+    while going.is_some() && shared.is_open() {
         let now = Instant::now();
         read(&shared).await;
         let earliest = now.checked_add(PACE).unwrap_or(now);
@@ -103,6 +103,11 @@ fn kept(now: &State) -> State {
 fn page(inner: &mut Inner, (items, link): (Vec<Item>, Link), free: Option<ByteCount>) -> Page {
     let seen = items.into_iter().map(|each| each.seen(link)).collect();
     let arranged = inner.arrangement.arrange(seen);
-    let notice = inner.notice;
-    Page::of(&arranged, Seen { free, notice })
+    let user = inner.scope.as_ref().and_then(RequestScope::user_id);
+    let seen = Seen {
+        viewer: Viewer::of(user),
+        free,
+        notice: inner.notice,
+    };
+    Page::of(&arranged, seen)
 }

@@ -25,7 +25,6 @@ import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BrowseLayout
 import com.gatuno.core.ffi.BrowseLayoutMode
 import com.gatuno.core.ffi.BrowseListSort
-import com.gatuno.designsystem.components.atoms.RadioRow
 import com.gatuno.designsystem.components.atoms.TextSegment
 import com.gatuno.designsystem.components.organisms.AppBottomSheet
 import com.gatuno.designsystem.theme.GatunoRadius
@@ -39,6 +38,7 @@ import com.gatuno.features.browse.BooksSheet
 import com.gatuno.features.browse.R
 import com.gatuno.features.browse.components.BrowseIcons
 import com.gatuno.features.browse.components.atoms.IconSegment
+import com.gatuno.features.browse.components.atoms.RadioRow
 import com.gatuno.features.browse.text
 
 private const val MOST_COLUMNS = 4

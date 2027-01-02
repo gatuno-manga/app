@@ -21,30 +21,36 @@ import com.gatuno.features.library.LibraryBody
 import com.gatuno.features.library.LibraryCommand
 import com.gatuno.features.library.LibraryOverlay
 import com.gatuno.features.library.LibraryShown
+import com.gatuno.features.library.OpenOverlay
 import com.gatuno.features.library.R
 import com.gatuno.features.library.titleText
 
 /**
  * The sheet or the question over the page. Each has a window of its own, over everything of the app, so it is
- * drawn only while the page is started. It closes when what it is about is gone: the last download, the
- * ones of the book, or those of a user who left.
+ * drawn only while the page is started. It closes when what it is about is gone: the last download, the ones
+ * of the book, or the user it was opened by, also when the page of the next one came with nothing in between.
+ * It waits for a page that loads, so it is there again after the process was recreated.
  */
 @Composable
 internal fun LibraryOverlays(
-    overlay: LibraryOverlay?,
+    open: OpenOverlay?,
     shown: LibraryShown,
     sort: DownloadsSort,
     actions: LibraryActions,
 ) {
-    if (overlay == null) return
+    if (open == null || shown.body == LibraryBody.Loading) return
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
-    val body = shown.body
-    val about = overlay.about()
-    if (body == LibraryBody.Books && (about == null || shown.book(about) != null)) {
-        if (lifecycle.isAtLeast(Lifecycle.State.STARTED)) Overlay(overlay, shown, sort, actions)
-    } else if (body != LibraryBody.Loading) {
-        LaunchedEffect(overlay) { actions.overlay(null) }
+    if (shown.holds(open)) {
+        if (lifecycle.isAtLeast(Lifecycle.State.STARTED)) Overlay(open.overlay, shown, sort, actions)
+    } else {
+        LaunchedEffect(open) { actions.overlay(null) }
     }
+}
+
+/** Whether what [open] is about is still shown, to the user who opened it. */
+private fun LibraryShown.holds(open: OpenOverlay): Boolean {
+    val about = open.overlay.about()
+    return body == LibraryBody.Books && viewer == open.viewer && (about == null || book(about) != null)
 }
 
 private fun LibraryOverlay.about(): BookId? =

@@ -32,7 +32,7 @@ import kotlinx.coroutines.launch
  * the cover slot, which `app-lock` fills with its lock cover when it provides one.
  */
 class MainActivity : ComponentActivity() {
-    private val requests = OpenRequests()
+    internal val requests = OpenRequests()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -45,6 +45,12 @@ class MainActivity : ComponentActivity() {
         // One that is created again was given the intent before, and so was one that comes from the recent apps.
         val isNew = savedInstanceState == null && intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY == 0
         if (isNew) follow(intent)
+        savedInstanceState?.let(requests::restore)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        requests.save(outState)
     }
 
     override fun onNewIntent(intent: Intent) {

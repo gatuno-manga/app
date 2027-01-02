@@ -2,7 +2,8 @@
 
 use gatuno_downloads::{ByteCount, Failure, Progress, Queued, Request, State, Waiting};
 use gatuno_library::domain::{
-    Attention, Item, Link, Now, Offers, Others, Page, Phase, Portion, Removal, Room, Seen, Standing,
+    Attention, Item, Link, Now, Offers, Others, Page, Phase, Portion, Removal, Room, Seen,
+    Standing, Viewer,
 };
 
 use super::fakes::item;
@@ -11,9 +12,16 @@ const BY_NETWORK: State = State::Queued(Queued::Waiting(Waiting::UnmeteredNetwor
 const BY_SERVER: State = State::Queued(Queued::Waiting(Waiting::Connection));
 const RUNNING: State = State::Running(Progress::EMPTY);
 
+fn seen(free: Option<u64>) -> Seen {
+    Seen {
+        viewer: Viewer::default(),
+        free: free.map(ByteCount::new),
+        notice: None,
+    }
+}
+
 fn shown(items: &[Item]) -> Page {
-    let (free, notice) = (Some(ByteCount::new(2_000_000_000)), None);
-    Page::of(items, Seen { free, notice })
+    Page::of(items, seen(Some(2_000_000_000)))
 }
 
 fn standing(parts: &[(State, u32)]) -> Standing {
@@ -179,10 +187,7 @@ fn the_bar_names_the_three_largest_and_adds_up_the_rest() {
 
 #[test]
 fn less_than_a_gigabyte_is_little_and_an_unknown_space_is_not() {
-    let room = |free: Option<u64>| {
-        let free = free.map(ByteCount::new);
-        Page::of(&[], Seen { free, notice: None }).space.room
-    };
+    let room = |free: Option<u64>| Page::of(&[], seen(free)).space.room;
     assert_eq!(room(Some(999_999_999)), Room::Low);
     assert_eq!(room(Some(1_000_000_000)), Room::Enough);
     assert_eq!(room(None), Room::Enough);

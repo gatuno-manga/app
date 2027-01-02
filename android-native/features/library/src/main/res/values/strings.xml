@@ -2,8 +2,7 @@
 <resources>
     <string name="library_library_title">Library</string>
     <string name="library_options">Download options</string>
-    <string name="library_empty_title">No chapters downloaded</string>
-    <string name="library_empty_body">Download them from the page of a book to read without a connection.</string>
+    <string name="library_empty">No chapters downloaded. Download them from the page of a book to read without a connection.</string>
     <string name="library_explore">Explore books</string>
     <string name="library_load_failed">Couldn\'t read the downloads.</string>
     <string name="library_space_used">%1$s in downloads</string>

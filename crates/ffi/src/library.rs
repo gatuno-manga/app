@@ -532,6 +532,9 @@ impl From<model::Notice> for DownloadsNotice {
 /// The page.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct DownloadsContent {
+    /// A mark of whose downloads they are, and no id: a question the user was asked about the
+    /// downloads of one mark is not shown over those of another. The guest has one too.
+    pub viewer: u64,
     /// The space.
     pub space: DownloadsSpace,
     /// What runs; none when nothing is active or paused.
@@ -549,6 +552,7 @@ pub struct DownloadsContent {
 impl From<&model::Page> for DownloadsContent {
     fn from(page: &model::Page) -> Self {
         Self {
+            viewer: page.viewer.get(),
             space: DownloadsSpace::from(&page.space),
             now: page.now.map(DownloadsNow::from),
             attention: page.attention.as_ref().map(DownloadsAttention::from),

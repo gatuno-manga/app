@@ -29,19 +29,19 @@ fun LibraryScreen(context: ScreenContext) {
     var overlay by rememberSaveable { mutableStateOf<String?>(null) }
     var sort by rememberSaveable { mutableStateOf(DownloadsSort.LARGEST) }
     val actions =
-        remember(viewModel, context.navigator) {
+        remember(viewModel, context.navigator, shown) {
             LibraryActions(
                 open = context.navigator::open,
                 send = viewModel::send,
                 sortBy = { sort = it },
-                overlay = { overlay = it?.saved() },
+                overlay = { asked -> overlay = asked?.let { shown.opens(it) }?.saved() },
             )
         }
     // The object starts with the default, also after the process was recreated.
     LaunchedEffect(viewModel, sort) { viewModel.send(LibraryCommand.SortBy(sort)) }
     ArrangeOnReturn(actions)
     LibraryPage(shown, LibraryFrame(profile, sort, context.tabReselected), actions)
-    LibraryOverlays(overlay?.let(LibraryOverlay::restored), shown, sort, actions)
+    LibraryOverlays(overlay?.let(OpenOverlay::restored), shown, sort, actions)
 }
 
 /**

@@ -1,5 +1,6 @@
 package com.gatuno.app.shell
 
+import android.os.Bundle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -19,6 +20,21 @@ internal class OpenRequests {
     }
 
     fun take(): Destination? = asked.also { asked = null }
+
+    /**
+     * Keeps what was not opened yet for the next Activity: one that waits for the unlock outlives a
+     * rotation. Only the downloads are asked for, so that they are is all there is to keep.
+     */
+    fun save(state: Bundle) = state.putBoolean(DOWNLOADS_ASKED, asked == Destination.Library)
+
+    /** Asks again for what the Activity before did not open. */
+    fun restore(state: Bundle) {
+        if (state.getBoolean(DOWNLOADS_ASKED)) ask(Destination.Library)
+    }
+
+    private companion object {
+        const val DOWNLOADS_ASKED = "downloads asked"
+    }
 }
 
 /** Opens what was asked for, as soon as it is asked. */

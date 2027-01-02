@@ -7,7 +7,7 @@
 )]
 
 use std::future::Future;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use gatuno_content::BookFace;
@@ -77,17 +77,35 @@ struct Script {
     reads: u32,
     orders: Vec<(Request, Option<BookId>, Option<UserId>)>,
     failing: u32,
+    reading: Reading,
+    /// The reads up to this one answer though reads are held.
+    passed: u32,
+    /// Who signs in, with what, right before a read asks for the session.
+    first: Option<(UserId, Vec<Item>)>,
+    /// Who signs in right after the session is asked for the second time in a read.
+    next: Option<(u32, UserId)>,
+}
+
+/// Whether a read answers at once.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reading {
+    Free,
+    Held,
 }
 
 /// The downloads of one page.
 #[derive(Debug)]
 pub struct FakeShelf {
     script: Mutex<Script>,
+    /// Told when reads are not held any more.
+    let_read: Condvar,
     intents: Intents,
     /// A permit for each order let through; open unless a test holds them.
     gate: Semaphore,
     /// Each order that ended.
     ended: watch::Sender<usize>,
+    /// Each read that started.
+    started: watch::Sender<u32>,
     causes: Mutex<Option<mpsc::UnboundedSender<Cause>>>,
 }
 
@@ -102,10 +120,16 @@ impl FakeShelf {
                 reads: 0,
                 orders: Vec::new(),
                 failing: 0,
+                reading: Reading::Free,
+                passed: 0,
+                first: None,
+                next: None,
             }),
+            let_read: Condvar::new(),
             intents: Intents::default(),
             gate: Semaphore::new(Semaphore::MAX_PERMITS),
             ended: watch::Sender::new(0),
+            started: watch::Sender::new(0),
             causes: Mutex::new(None),
         })
     }
@@ -127,12 +151,14 @@ impl FakeShelf {
         self.script().items = items;
     }
 
+    fn sender(&self) -> mpsc::UnboundedSender<Cause> {
+        let causes = self.causes.lock().unwrap_or_else(PoisonError::into_inner);
+        causes.clone().expect("a watch")
+    }
+
     /// Tells the page of a change.
     pub fn tell(&self, cause: Cause) {
-        let causes = self.causes.lock().unwrap_or_else(PoisonError::into_inner);
-        let told = causes.as_ref().map(|sender| sender.send(cause));
-        drop(causes);
-        told.expect("a watch").expect("a page that listens");
+        self.sender().send(cause).expect("a page that listens");
     }
 
     /// Another user, with `items`. Nobody is told.
@@ -144,9 +170,59 @@ impl FakeShelf {
         drop(script);
     }
 
-    /// Every order leaves this many chapters as they were.
-    pub fn fail(&self, chapters: u32) {
+    /// `next` signs in just before the next read, so that nothing looks at the user in between.
+    pub fn sign_in_as_a_read_begins(&self, next: UserId, items: Vec<Item>) {
+        self.script().first = Some((next, items));
+    }
+
+    /// `next` signs in between the last look a read takes at the session and its answer.
+    pub fn sign_in_as_a_read_ends(&self, next: UserId) {
+        self.script().next = Some((0, next));
+    }
+
+    /// Reads that start from now on have their answer and do not give it, until
+    /// [`FakeShelf::release_reads`].
+    pub fn hold_reads(&self) {
+        self.script().reading = Reading::Held;
+    }
+
+    /// Lets the read that is held answer, and holds the next one.
+    pub fn hold_next_read(&self) {
+        let mut script = self.script();
+        script.passed = script.reads;
+        drop(script);
+        self.let_read.notify_all();
+    }
+
+    /// Lets the reads that are held, and the next ones, answer.
+    pub fn release_reads(&self) {
+        self.script().reading = Reading::Free;
+        self.let_read.notify_all();
+    }
+
+    /// Waits until a read after the first `before` started.
+    pub async fn another_read(&self, before: u32) {
+        let mut started = self.started.subscribe();
+        let _seen = started.wait_for(|reads| *reads > before).await;
+    }
+
+    /// Waits until the page watches nothing: the task that reads is over.
+    pub async fn unwatched(&self) {
+        let sender = self.sender();
+        let over = timeout(Duration::from_secs(10), sender.closed());
+        over.await.expect("the page stops watching");
+    }
+
+    /// The next order leaves this many chapters as they were, and every one after it none.
+    pub fn fail_once(&self, chapters: u32) {
         self.script().failing = chapters;
+    }
+
+    /// Counts a read, and answers its number and what it finds.
+    fn read(&self) -> (u32, Result<Vec<Item>, Unreadable>) {
+        let mut script = self.script();
+        script.reads = script.reads.saturating_add(1);
+        (script.reads, script.items.clone())
     }
 
     /// How often the records were read.
@@ -176,7 +252,7 @@ impl FakeShelf {
         let mut script = self.script();
         let user = order.scope.user_id().cloned();
         script.orders.push((order.asked, order.book, user));
-        let failed = script.failing;
+        let failed = std::mem::take(&mut script.failing);
         drop(script);
         self.ended
             .send_modify(|done| *done = done.saturating_add(1));
@@ -186,8 +262,19 @@ impl FakeShelf {
 
 impl Shelf for FakeShelf {
     fn scope(&self) -> RequestScope {
-        let script = self.script();
-        RequestScope::new(Generation::new(script.generation), script.user.clone())
+        let first = self.script().first.take();
+        let signs_in = |(next, items)| self.sign_in(Some(next), items);
+        first.map(signs_in).unwrap_or_default();
+        let mut script = self.script();
+        let scope = RequestScope::new(Generation::new(script.generation), script.user.clone());
+        let asked = script.next.take();
+        match asked {
+            Some((0, next)) => script.next = Some((1, next)),
+            Some((_, next)) => script.user = Some(next),
+            None => (),
+        }
+        drop(script);
+        scope
     }
 
     fn user(&self) -> Option<UserId> {
@@ -199,9 +286,12 @@ impl Shelf for FakeShelf {
     }
 
     fn items(&self, _scope: &RequestScope) -> Result<Vec<Item>, Unreadable> {
-        let mut script = self.script();
-        script.reads = script.reads.saturating_add(1);
-        script.items.clone()
+        let (number, answer) = self.read();
+        self.started.send_replace(number);
+        let held = |script: &mut Script| script.reading == Reading::Held && number > script.passed;
+        let freed = self.let_read.wait_while(self.script(), held);
+        drop(freed.unwrap_or_else(PoisonError::into_inner));
+        answer
     }
 
     fn free(&self) -> Option<ByteCount> {

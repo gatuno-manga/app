@@ -66,6 +66,9 @@ internal class LibraryShown(
             is DownloadsPageState.Loaded -> if (now.content.books.isEmpty()) LibraryBody.Empty else LibraryBody.Books
         }
     }
+
+    /** A mark of whose downloads are shown; null while none are. */
+    val viewer: ULong? by derivedStateOf { content?.viewer }
     val space: SpaceLine? by derivedStateOf { content?.space?.let(::SpaceLine) }
     val now: NowLine? by derivedStateOf { content?.now?.let(::NowLine) }
     val attention: AttentionLine? by derivedStateOf { content?.attention?.let(::AttentionLine) }
@@ -75,8 +78,32 @@ internal class LibraryShown(
     val removal: DownloadsRemoval? by derivedStateOf { content?.removal }
     val notice: DownloadsNotice? by derivedStateOf { content?.notice }
 
+    /** [overlay] over the downloads that are shown now; null when there are none. */
+    fun opens(overlay: LibraryOverlay): OpenOverlay? = viewer?.let { OpenOverlay(overlay, it) }
+
     /** The row of [id] while it has a download. */
     fun book(id: BookId): DownloadsBook? = content?.books?.find { it.bookId == id }
+}
+
+/**
+ * An [overlay] and the [viewer] it was opened over. It is about the downloads of that user: over those of the
+ * next it would ask to delete what nobody asked to delete.
+ */
+@Immutable
+internal data class OpenOverlay(
+    val overlay: LibraryOverlay,
+    val viewer: ULong,
+) {
+    /** As it is saved, so that it is there again for the same user after the process was recreated. */
+    fun saved(): String = "$viewer ${overlay.saved()}"
+
+    companion object {
+        /** The one that [text] was saved of. */
+        fun restored(text: String): OpenOverlay? {
+            val viewer = text.substringBefore(' ').toULongOrNull() ?: return null
+            return LibraryOverlay.restored(text.substringAfter(' '))?.let { OpenOverlay(it, viewer) }
+        }
+    }
 }
 
 /** What lies over the page: a sheet, or a question before a delete. */
@@ -101,7 +128,7 @@ internal sealed interface LibraryOverlay {
         val id: BookId,
     ) : LibraryOverlay
 
-    /** As it is saved, so that it is there again after the process was recreated. */
+    /** Its text in an [OpenOverlay] that is saved. */
     fun saved(): String =
         when (this) {
             is BookOptions -> OPTIONS + id.value

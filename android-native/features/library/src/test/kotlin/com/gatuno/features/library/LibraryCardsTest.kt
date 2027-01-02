@@ -22,7 +22,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** The longest button of a card fits on one line, beside the texts or under them. */
+/** The longest button of a card fits, beside the texts or under them. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class LibraryCardsTest {
@@ -32,7 +32,10 @@ class LibraryCardsTest {
     private val button = hasText("Tentar novamente (2)") and hasClickAction()
 
     /** Shows what failed, and answers whether the button is under the texts. */
-    private fun isStacked(window: Dp): Boolean {
+    private fun isStacked(
+        window: Dp,
+        mostHeight: Dp = 20.dp,
+    ): Boolean {
         val failed = DownloadsAttention(2u, 1u, "Hikari no Kanata", BookDetailsDownloadFailure.TIMED_OUT)
         LibraryFixture(loaded(content(book(1), attention = failed))).show(rule)
         rule.onNode(button).assertIsDisplayed()
@@ -40,13 +43,7 @@ class LibraryCardsTest {
         val label = rule.onNode(hasText("Tentar novamente (2)"), useUnmergedTree = true).getUnclippedBoundsInRoot()
         val texts = rule.onNodeWithText("2 capítulos falharam").getUnclippedBoundsInRoot()
         assertTrue("$action", action.left >= 16.dp && action.right <= window - 16.dp)
-        assertTrue(
-            "one line: $label",
-            label.height < 20.dp *
-                RuntimeEnvironment
-                    .getApplication()
-                    .resources.configuration.fontScale,
-        )
+        assertTrue("$label", label.height <= mostHeight)
         assertTrue("$texts", texts.width >= 100.dp)
         return action.top >= texts.bottom
     }
@@ -63,6 +60,7 @@ class LibraryCardsTest {
     @Config(qualifiers = "pt-w320dp-h2000dp")
     fun `under them with text at 200 percent`() {
         RuntimeEnvironment.setFontScale(2f)
-        assertEquals(true, isStacked(320.dp))
+        // 208 dp are left for the label, which takes two lines and no more.
+        assertEquals(true, isStacked(320.dp, mostHeight = 70.dp))
     }
 }

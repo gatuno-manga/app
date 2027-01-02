@@ -17,7 +17,7 @@ Anchors a single app surface for `/impeccable critique` and related commands. Fa
 - Frames: compact `3204:49326`, tablet `3204:87620`, template `3202:12747`. Signed off by the owner on 2027-01-02 as the content of the tab in v1.0.0; in v1.1.0 it becomes the part "Baixados".
 - Code: `LibraryPage` in the `library` module over `gatuno-library`. Cards `SpaceCard`, `NowCard`, `AttentionCard`; row `BookDownloadsRow`; sheets `OptionsSheet`, `BookSheet`, `SortSheet`; the question is `ConfirmDialog` of the design system.
 - Less than 1 GB free is a warning. Deleting asks first, also for one book. The rows keep their places while sizes grow, and are sorted again when the page comes back.
-- Different from the frames: what waits has no bar, since the core counts the files of running chapters only; the empty view has a title over its text, as `EmptyView` has everywhere; the tab icon is the one of the shell.
+- Different from the frames: what waits has no bar, since the core counts the files of running chapters only; the tab icon is the one of the shell.
 
 ## Figma components used
 - `App/Organism/Shell/Barra superior` Type=Root (title, search, avatar or Guest avatar) and `App/Organism/Shell/Barra inferior` with Biblioteca selected (#169, #170; code in #251 and #172)

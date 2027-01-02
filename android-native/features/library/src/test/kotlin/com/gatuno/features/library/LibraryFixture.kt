@@ -1,5 +1,6 @@
 package com.gatuno.features.library
 
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.lifecycle.Lifecycle
@@ -43,6 +44,10 @@ import com.gatuno.testing.fakes.ScriptedImages
 import kotlin.coroutines.EmptyCoroutineContext
 
 internal val NO_OFFERS = DownloadsOffers(pause = 0u, resume = 0u, retry = 0u)
+
+/** The marks of two users. */
+internal const val ANA = 11uL
+internal const val BIA = 22uL
 private const val MB = 1_000_000uL
 
 internal fun bookId(number: Int) = BookId("00000000-0000-4000-8000-%012d".format(number))
@@ -77,6 +82,7 @@ internal fun content(
 ): DownloadsContent {
     val bytes = books.sumOf { it.bytes }
     return DownloadsContent(
+        viewer = ANA,
         space =
             DownloadsSpace(
                 usedBytes = bytes,
@@ -161,9 +167,12 @@ internal class LibraryFixture(
     fun count(command: String): Int = page.script.commands.count { it.name == command }
 
     /** Shows the screen the entry answers for the library, in a back-stack entry of its own. */
-    fun show(rule: ComposeContentTestRule) {
+    fun show(
+        rule: ComposeContentTestRule,
+        setContent: (@Composable () -> Unit) -> Unit = { rule.setContent(it) },
+    ) {
         val screen = checkNotNull(LibraryFeature().screen(Destination.Library))
-        rule.setContent {
+        setContent {
             GatunoTheme(ThemeChoice.Light, false) {
                 ImagePathsProvider(imagePathsOf(core), EmptyCoroutineContext) {
                     NavHost(rememberNavController(), startDestination = LibraryRoute) {

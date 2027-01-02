@@ -1,7 +1,9 @@
 //! The state of the downloads page, built from what the user has of each book.
 
+use std::hash::{DefaultHasher, Hash, Hasher};
+
 use gatuno_content::BookFace;
-use gatuno_core::BookId;
+use gatuno_core::{BookId, UserId};
 use gatuno_downloads::{BookHolding, ByteCount, Failure, Request, Summary};
 
 /// Less free space than this is said as little: 1 GB, as Android counts one.
@@ -436,9 +438,36 @@ pub enum Notice {
     },
 }
 
+/// Whose page it is, for who has to know that it is another user's now and may have seen nothing in
+/// between: a question about the downloads of one user is not one about those of the next.
+///
+/// It is a digest and not an id: it says only whether two pages are of one user, also across two
+/// processes of one build, since a question is there again after the process was recreated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Viewer(u64);
+
+impl Viewer {
+    /// The mark of `user`; none is the guest.
+    #[must_use]
+    pub fn of(user: Option<&UserId>) -> Self {
+        // Its keys are fixed, so it gives the same in every process.
+        let mut digest = DefaultHasher::new();
+        user.map(UserId::as_str).hash(&mut digest);
+        Self(digest.finish())
+    }
+
+    /// The number of the mark.
+    #[must_use]
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// The page with its books. One with no book is the empty view.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Page {
+    /// Whose downloads they are.
+    pub viewer: Viewer,
     /// The space.
     pub space: Space,
     /// What runs; none when nothing is active or paused.
@@ -456,6 +485,8 @@ pub struct Page {
 /// What the page shows beside the records.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Seen {
+    /// Whose downloads they are.
+    pub viewer: Viewer,
     /// The free space.
     pub free: Option<ByteCount>,
     /// What the last action did not do.
@@ -471,6 +502,7 @@ impl Page {
         let all = summaries.fold(Summary::default(), Summary::plus);
         let removals = items.iter().map(|each| Removal::of(&each.holding));
         Self {
+            viewer: seen.viewer,
             space: Space::of(items, seen.free),
             now: Now::of(items, &all),
             attention: Attention::of(items),

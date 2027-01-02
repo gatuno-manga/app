@@ -14,7 +14,8 @@
 //!   every file that ends, so those changes are read at most once per [`application::PACE`].
 //! - The size of a book is that of its finished files, whatever the state of their chapters: what it
 //!   takes on the device. So the sum of the rows is the total, and a delete frees what it says,
-//!   unless another user of the device has the same chapters, whose files stay.
+//!   unless another user of the device has the same chapters, whose files stay. The saved part of a
+//!   file that was cut off is not counted: it is on the disk only, so a delete can free more.
 //! - The rows keep their order while sizes grow ([`domain::Arrangement`]).
 //! - A book the cache has no more shows without a title, and every action works on it.
 //!

@@ -27,14 +27,14 @@ import com.gatuno.core.ffi.LaunchIntent
 import com.gatuno.core.ffi.ProfileSummary
 import com.gatuno.designsystem.components.DownloadActionIcons
 import com.gatuno.designsystem.components.DownloadIcons
+import com.gatuno.designsystem.components.atoms.AppButton
 import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.LoadingIndicator
 import com.gatuno.designsystem.components.atoms.LoadingSize
 import com.gatuno.designsystem.components.atoms.ProfileAction
-import com.gatuno.designsystem.components.molecules.EmptyAction
-import com.gatuno.designsystem.components.molecules.EmptyView
 import com.gatuno.designsystem.components.molecules.ErrorView
+import com.gatuno.designsystem.components.molecules.MessageView
 import com.gatuno.designsystem.components.organisms.AppTopBar
 import com.gatuno.designsystem.window.currentWindowClass
 import com.gatuno.featureapi.TabReselected
@@ -113,14 +113,10 @@ private fun NoDownloads(
     actions: LibraryActions,
     modifier: Modifier = Modifier,
 ) {
-    val explore = ButtonLabel(stringResource(R.string.library_explore))
-    EmptyView(
-        icon = DownloadIcons.Download,
-        title = stringResource(R.string.library_empty_title),
-        message = stringResource(R.string.library_empty_body),
-        modifier = modifier,
-        action = EmptyAction(explore, { actions.open(Destination.Browse(LaunchIntent(focus = null, sort = null))) }),
-    )
+    val books = Destination.Browse(LaunchIntent(focus = null, sort = null))
+    MessageView(DownloadIcons.Download, stringResource(R.string.library_empty), modifier) {
+        AppButton(ButtonLabel(stringResource(R.string.library_explore)), onClick = { actions.open(books) })
+    }
 }
 
 @Composable

@@ -23,7 +23,7 @@ import com.gatuno.core.ffi.DownloadsSort
 import com.gatuno.designsystem.components.DownloadActionIcons
 import com.gatuno.designsystem.components.DownloadIcons
 import com.gatuno.designsystem.components.atoms.ButtonLabel
-import com.gatuno.designsystem.components.atoms.RadioRow
+import com.gatuno.designsystem.components.molecules.AppRadioRow
 import com.gatuno.designsystem.components.molecules.book.ActionNote
 import com.gatuno.designsystem.components.molecules.book.ActionTone
 import com.gatuno.designsystem.components.molecules.book.BookActionRow
@@ -168,10 +168,11 @@ internal fun SortSheet(
     LibrarySheet(SheetHead(stringResource(R.string.library_sort)), actions) { choose ->
         Column(Modifier.selectableGroup()) {
             DownloadsSort.entries.forEach { sort ->
-                RadioRow(
-                    text = stringResource(sort.text),
-                    chosen = sort == current,
+                AppRadioRow(
+                    label = stringResource(sort.text),
+                    selected = sort == current,
                     onChoose = { choose { actions.sortBy(sort) } },
+                    modifier = Modifier.padding(horizontal = GatunoSpacing.lg),
                 )
             }
         }

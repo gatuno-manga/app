@@ -16,6 +16,7 @@ fn page() -> model::Page {
     holding.add((State::Running(Progress::new(3, 8)), 2), ByteCount::new(40));
     holding.add((State::Failed(Failure::TimedOut), 1), ByteCount::new(2));
     let seen = model::Seen {
+        viewer: model::Viewer::of(None),
         free: Some(ByteCount::new(9)),
         notice: Some(model::Notice::Incomplete { chapters: 4 }),
     };
@@ -43,6 +44,12 @@ fn a_page_keeps_its_counts_sizes_and_reasons() {
     assert_eq!(space, (42, Some(9)));
     assert_eq!(content.space.room, DownloadsRoom::Low);
     assert_eq!((content.removal.chapters, content.removal.bytes), (3, 42));
+}
+
+#[test]
+fn a_page_says_whose_it_is_with_a_mark() {
+    let content = DownloadsContent::from(&page());
+    assert_eq!(content.viewer, model::Viewer::of(None).get());
 }
 
 #[test]

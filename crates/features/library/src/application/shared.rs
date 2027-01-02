@@ -89,13 +89,20 @@ impl Shared {
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Changes an open page and has it read again.
+    /// Changes an open page and has it read again. A closed one is not even woken: the abort of its
+    /// task takes hold where the task next waits, and a wake would let it read once more before.
     pub(super) fn update(&self, change: impl FnOnce(&mut Inner)) {
         let mut inner = self.inner();
         let open = inner.is_open().then_some(&mut *inner);
-        let _done = open.map(change);
+        let changed = open.map(change);
         drop(inner);
-        self.changed.notify_one();
+        changed
+            .map(|()| self.changed.notify_one())
+            .unwrap_or_default();
+    }
+
+    pub(super) fn is_open(&self) -> bool {
+        self.inner().is_open()
     }
 
     /// Takes what is shown away when it is of a user who left. It reads memory only.
@@ -125,6 +132,11 @@ fn fill(
     (inner, scope): (&mut Inner, RequestScope),
     page: impl FnOnce(&mut Inner) -> State,
 ) {
+    // What was told to the user of the page before goes with them, and that page can be followed by this
+    // one with nothing between the two.
+    let before = inner.scope.as_ref().map(RequestScope::user_id);
+    let is_same = before == Some(scope.user_id());
+    inner.notice = inner.notice.filter(|_| is_same);
     inner.scope = Some(scope);
     let next = page(inner);
     show(state, next);
@@ -132,7 +144,6 @@ fn fill(
 
 fn clear(state: &watch::Sender<State>, inner: &mut Inner) {
     inner.scope = None;
-    inner.notice = None;
     show(state, State::Loading);
 }
 
