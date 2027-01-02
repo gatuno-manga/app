@@ -1,6 +1,5 @@
 package com.gatuno.features.bookdetails
 
-import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import com.gatuno.core.ffi.BookDetailsContent
 import com.gatuno.core.ffi.BookDetailsPaging
@@ -18,9 +17,20 @@ internal sealed interface ReadAction {
     data object Pending : ReadAction
 
     data class Read(
-        @param:StringRes val label: Int,
+        val label: ReadLabel,
         val destination: Destination,
     ) : ReadAction
+}
+
+/** What the button says. */
+@Immutable
+internal sealed interface ReadLabel {
+    data object Start : ReadLabel
+
+    /** [number] is the one of the chapter it opens (`BOOK-C22`); null is not known. */
+    data class Continue(
+        val number: Double?,
+    ) : ReadLabel
 }
 
 /** The button of [details]; null is a book that loads. */
@@ -28,10 +38,10 @@ internal fun readActionOf(details: BookDetailsContent?): ReadAction =
     when (val primary = details?.primary) {
         null -> ReadAction.Pending
         is BookDetailsPrimary.Start ->
-            ReadAction.Read(R.string.book_details_books_start_reading, Destination.Reader(primary.chapterId, null))
+            ReadAction.Read(ReadLabel.Start, Destination.Reader(primary.chapterId, null))
         is BookDetailsPrimary.Continue ->
             ReadAction.Read(
-                R.string.book_details_books_continue_reading,
+                ReadLabel.Continue(details.primaryNumber),
                 Destination.Reader(primary.chapterId, null),
             )
         BookDetailsPrimary.Finished -> ReadAction.None

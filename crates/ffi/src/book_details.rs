@@ -976,6 +976,24 @@ impl From<&model::Primary> for BookDetailsPrimary {
     }
 }
 
+/// How many chapters of the book are read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct BookDetailsReadCount {
+    /// The chapters read, never above `total`.
+    pub read: u32,
+    /// The chapters there are.
+    pub total: u32,
+}
+
+impl From<model::ReadCount> for BookDetailsReadCount {
+    fn from(count: model::ReadCount) -> Self {
+        Self {
+            read: count.read,
+            total: count.total,
+        }
+    }
+}
+
 /// Where the paging of the chapter list stands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum BookDetailsPaging {
@@ -1028,6 +1046,10 @@ pub struct BookDetailsContent {
     pub paging: BookDetailsPaging,
     /// The primary action.
     pub primary: BookDetailsPrimary,
+    /// The number of the chapter a continue action opens, when it is known.
+    pub primary_number: Option<f64>,
+    /// How many chapters are read; none when the number of chapters is not known.
+    pub read: Option<BookDetailsReadCount>,
     /// The downloads of the book.
     pub downloads: BookDetailsDownloads,
 }
@@ -1046,6 +1068,8 @@ impl From<&model::Details> for BookDetailsContent {
             chapters_source: details.chapters_source.map(BookDetailsSource::from),
             paging: details.paging.into(),
             primary: (&details.primary).into(),
+            primary_number: details.primary_number,
+            read: details.read.map(BookDetailsReadCount::from),
             downloads: (&details.shelf).into(),
         }
     }

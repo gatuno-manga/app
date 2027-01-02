@@ -25,8 +25,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import com.gatuno.core.ffi.BookDetailsReadCount
 import com.gatuno.core.ffi.ImageResource
 import com.gatuno.core.ids.BookId
+import com.gatuno.designsystem.book.chapterNumberText
 import com.gatuno.designsystem.book.detailsCover
 import com.gatuno.designsystem.components.atoms.AppButton
 import com.gatuno.designsystem.components.atoms.ButtonLabel
@@ -41,8 +43,10 @@ import com.gatuno.designsystem.window.WindowClass
 import com.gatuno.features.bookdetails.BookTexts
 import com.gatuno.features.bookdetails.R
 import com.gatuno.features.bookdetails.ReadAction
+import com.gatuno.features.bookdetails.ReadLabel
 import com.gatuno.features.bookdetails.components.atoms.BookTag
 import com.gatuno.features.bookdetails.components.molecules.QUIET_ALPHA
+import com.gatuno.features.bookdetails.components.molecules.ReadCountBar
 import com.gatuno.designsystem.R as DesignR
 
 private val WideCover = ImageStyle.sized(DpSize(160.dp, 240.dp), ImageCorners.Large)
@@ -57,6 +61,7 @@ internal data class HeaderContent(
     val cover: ImageResource?,
     val texts: BookTexts?,
     val read: ReadAction,
+    val count: BookDetailsReadCount?,
 )
 
 /** What the header reports: a tap on its button, and where its title was placed. */
@@ -132,6 +137,7 @@ private fun Texts(
         }
         val width = if (align == TextAlign.Center) Modifier else Modifier.widthIn(max = WideButton)
         ReadButton(header.read, events.onRead, width.fillMaxWidth())
+        if (header.count != null) ReadCountBar(header.count, width.fillMaxWidth())
     }
 }
 
@@ -225,6 +231,31 @@ private fun ReadButton(
     when (read) {
         ReadAction.None -> Unit
         ReadAction.Pending -> SkeletonBlock(WideButton, ButtonHeight, modifier)
-        is ReadAction.Read -> AppButton(ButtonLabel(stringResource(read.label)), { onRead(read) }, modifier)
+        is ReadAction.Read -> LabelledReadButton(read.label, { onRead(read) }, modifier)
+    }
+}
+
+/** With the number of its chapter, it is read aloud as a sentence and not with the dot it is drawn with. */
+@Composable
+private fun LabelledReadButton(
+    label: ReadLabel,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val number = (label as? ReadLabel.Continue)?.number?.let { chapterNumberText(it) }
+    if (number == null) {
+        val text =
+            when (label) {
+                ReadLabel.Start -> R.string.book_details_books_start_reading
+                is ReadLabel.Continue -> R.string.book_details_books_continue_reading
+            }
+        AppButton(ButtonLabel(stringResource(text)), onClick, modifier)
+    } else {
+        val spoken = stringResource(R.string.book_details_books_continue_chapter_spoken, number)
+        AppButton(
+            ButtonLabel(stringResource(R.string.book_details_books_continue_chapter, number)),
+            onClick,
+            modifier.semantics { contentDescription = spoken },
+        )
     }
 }

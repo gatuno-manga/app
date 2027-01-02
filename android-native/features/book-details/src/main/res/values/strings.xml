@@ -8,8 +8,18 @@
     <string name="book_details_scraping_status_error">Error</string>
     <string name="book_details_scraping_status_process_warning">This chapter is still being processed and is not yet available for reading.</string>
     <string name="book_details_scraping_status_error_warning">This chapter encountered an error during processing and cannot be read.</string>
-    <string name="book_details_books_start_reading">Start Reading</string>
-    <string name="book_details_books_continue_reading">Continue Reading</string>
+    <string name="book_details_books_start_reading">Start reading</string>
+    <string name="book_details_books_continue_reading">Continue reading</string>
+    <string name="book_details_books_continue_chapter">Continue · Chapter %1$s</string>
+    <string name="book_details_books_continue_chapter_spoken">Continue, chapter %1$s</string>
+    <plurals name="book_details_read_count">
+        <item quantity="one">%2$d of %1$d read</item>
+        <item quantity="other">%2$d of %1$d read</item>
+    </plurals>
+    <plurals name="book_details_read_count_spoken">
+        <item quantity="one">%2$d of %1$d chapter read</item>
+        <item quantity="other">%2$d of %1$d chapters read</item>
+    </plurals>
     <string name="book_details_books_document_format">Format: %1$s</string>
     <string name="book_details_books_unknown_format">Unknown</string>
     <string name="book_details_books_select">Select</string>
