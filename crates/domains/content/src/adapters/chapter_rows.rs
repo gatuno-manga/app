@@ -11,8 +11,16 @@ use crate::domain::{
     Neighbours, Order, PageImage, ScrapingStatus, TextFormat, Unfinished,
 };
 
+/// The columns of a chapter. `scraping_status` is the word of the server as it came, and
+/// `has_content` whether the stored manifest has something to open (`ChapterContent::has_some`):
+/// together they are the status of the chapter.
 const COLUMNS: &str = "id, book_id, title, chapter_index, language_code, content_type, \
-     scraping_status, neighbours_known, previous_id, next_id";
+     scraping_status, neighbours_known, previous_id, next_id, \
+     EXISTS (SELECT 1 FROM content_manifests AS held \
+     WHERE held.owner = content_chapters.owner AND held.chapter_id = content_chapters.id \
+     AND (held.text_content <> '' OR held.document_url <> '' OR EXISTS (\
+     SELECT 1 FROM content_manifest_pages AS page \
+     WHERE page.owner = held.owner AND page.chapter_id = held.chapter_id))) AS has_content";
 
 /// A list item keeps the neighbours a response of the chapter itself gave.
 const UPSERT_ITEM: &str = "INSERT INTO content_chapters (owner, id, book_id, title, chapter_index, \
@@ -125,7 +133,7 @@ fn write_item(shelf: Shelf<'_>, chapter: &Chapter) -> rusqlite::Result<()> {
         .map(drop)
 }
 
-/// Writes a chapter with its neighbours, and its manifest in place of the stored one.
+/// Writes a chapter with its neighbours.
 fn write_full(shelf: Shelf<'_>, chapter: &Chapter) -> rusqlite::Result<()> {
     let neighbours = chapter.neighbours.as_ref();
     shelf.connection.execute(
@@ -147,12 +155,17 @@ fn write_full(shelf: Shelf<'_>, chapter: &Chapter) -> rusqlite::Result<()> {
     .map(drop)
 }
 
+/// Writes a chapter and its manifest in place of the stored one. An answer with no content does
+/// not replace a stored manifest that has some: a downloaded copy is opened with it.
 fn write_manifest(shelf: Shelf<'_>, manifest: &Manifest) -> rusqlite::Result<()> {
     if !book_cached(shelf, &manifest.chapter.book_id)? {
         return Ok(());
     }
     let chapter = &manifest.chapter;
     write_full(shelf, chapter)?;
+    if !manifest.content.has_some() && holds_content(shelf, &chapter.chapter_id)? {
+        return Ok(());
+    }
     let key = chapter.chapter_id.as_str();
     for table in ["content_manifest_pages", "content_manifests"] {
         let delete = format!("DELETE FROM {table} WHERE owner = ?1 AND chapter_id = ?2");
@@ -219,8 +232,20 @@ fn neighbours_of(row: &Row<'_>) -> rusqlite::Result<Result<Option<Neighbours>, B
         .ok_or(BadRow))
 }
 
-/// A row as a chapter. `None` when it holds a value this crate does not write.
+/// A row as a chapter, ready when its content is stored. `None` when it holds a value this crate
+/// does not write.
 fn read_row(row: &Row<'_>) -> rusqlite::Result<Option<Chapter>> {
+    let has_content: bool = row.get("has_content")?;
+    let found = as_listed(row)?;
+    Ok(if has_content {
+        found.map(Chapter::with_content)
+    } else {
+        found
+    })
+}
+
+/// A row as the server described the chapter.
+fn as_listed(row: &Row<'_>) -> rusqlite::Result<Option<Chapter>> {
     let chapter: String = row.get("id")?;
     let book: String = row.get("book_id")?;
     let kind: String = row.get("content_type")?;
@@ -244,6 +269,18 @@ fn read_row(row: &Row<'_>) -> rusqlite::Result<Option<Chapter>> {
         status: status.as_deref().and_then(ScrapingStatus::from_name),
         neighbours,
     }))
+}
+
+/// Whether the owner has a manifest of the chapter with something to open.
+pub(super) fn holds_content(shelf: Shelf<'_>, chapter: &ChapterId) -> rusqlite::Result<bool> {
+    let sql = format!("SELECT {COLUMNS} FROM content_chapters WHERE owner = ?1 AND id = ?2");
+    let mut statement = shelf.connection.prepare_cached(&sql)?;
+    let found = statement
+        .query_row([shelf.owner, chapter.as_str()], |row| {
+            row.get("has_content")
+        })
+        .optional()?;
+    Ok(found.unwrap_or(false))
 }
 
 /// The cached chapter, `None` when the owner never saw it on this device.

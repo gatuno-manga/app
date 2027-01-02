@@ -16,7 +16,8 @@ pub trait ChapterRepository: Send + Sync + fmt::Debug {
     /// answers from the cached list of the book, or [`ContentError::Offline`] when the book's
     /// list was never opened. The cached list is what the device saw, possibly one page or one
     /// language of it, so its absent `next_cursor` is not the end of the book. Nothing is
-    /// cached when the book is not.
+    /// cached when the book is not. A chapter the server scrapes again stays ready when this
+    /// device has its content.
     fn list<'port>(
         &'port self,
         query: &'port ChapterQuery,
@@ -24,7 +25,8 @@ pub trait ChapterRepository: Send + Sync + fmt::Debug {
     ) -> PortFuture<'port, Result<Loaded<ChapterPage>, ContentError>>;
 
     /// Fetches the manifest of a chapter and caches it; when the server does not answer,
-    /// answers the cached one. Nothing is cached when the chapter's book is not.
+    /// answers the cached one. Nothing is cached when the chapter's book is not, and an answer
+    /// with no content does not replace a cached one that has some.
     fn manifest<'port>(
         &'port self,
         chapter: &'port ChapterId,

@@ -11,7 +11,7 @@ pub mod common;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use gatuno_content::{Content, Covers, Wiring};
+use gatuno_content::{ChapterContent, Content, Covers, Wiring};
 use gatuno_downloads::{Damage, Downloaded, Opened, Reading, State};
 use gatuno_http::Http;
 use gatuno_images::{Directories, Images};
@@ -195,5 +195,38 @@ fn without_the_pin_an_evicted_book_makes_the_chapter_damaged_and_paused() {
         assert_eq!(evicted, 1);
         assert_eq!(world.open(), Opened::Damaged(Damage::Manifest));
         assert_eq!(world.rig.state(1), Some(State::Paused));
+    });
+}
+
+/// The server scrapes chapter 1 again and answers it with `pages`.
+async fn scraped_again(world: &World, pages: &[(String, Option<u64>)]) {
+    world.api.reset().await.expect("reset");
+    let mut body = images(1, &book(AKIRA), pages);
+    body["data"]["scrapingStatus"] = "process".into();
+    mount(&world.api, 1, &body).await;
+    let seen = world.content.chapter_manifest(&chapter(1)).await;
+    seen.expect("the server's answer");
+}
+
+/// The address of the first page of an image chapter.
+fn first_page(content: &ChapterContent) -> String {
+    match content {
+        ChapterContent::Images { pages } => pages[0].url.clone(),
+        other => panic!("not images: {other:?}"),
+    }
+}
+
+#[test]
+fn a_downloaded_chapter_still_opens_while_the_server_scrapes_it_again() {
+    on_runtime(async {
+        let world = world().await;
+        let before = world.ready();
+        let content = &before.manifest().content;
+        scraped_again(&world, &[(first_page(content), None)]).await;
+        assert_eq!(world.ready().files(), before.files());
+        scraped_again(&world, &[]).await;
+        let after = world.ready();
+        assert_eq!(first_page(&after.manifest().content), first_page(content));
+        assert_eq!(world.rig.state(1), Some(State::Done));
     });
 }

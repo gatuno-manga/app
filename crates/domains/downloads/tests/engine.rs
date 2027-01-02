@@ -46,10 +46,11 @@ fn manifest_path() -> String {
 }
 
 /// Answers the manifest of chapter 1 with `status` for the next `times` requests.
+/// The wait it names is too long for the client, so a 429 reaches the engine at once (#944).
 async fn manifest_mock(api: &HttpMock, status: u16, times: u64) {
     Mock::given(method("GET"))
         .and(path(manifest_path()))
-        .respond_with(ResponseTemplate::new(status))
+        .respond_with(ResponseTemplate::new(status).insert_header("retry-after-long", "60"))
         .up_to_n_times(times)
         .mount(api.server())
         .await;
@@ -133,6 +134,20 @@ fn a_chapter_with_no_content_yet_fails_as_not_found() {
         mount(&api, 1, &body).await;
         let rig = rig(Setup::on(&api.uri()));
         assert_eq!(ends(&rig).await, State::Failed(Failure::NotFound));
+    });
+}
+
+#[test]
+fn a_chapter_the_server_scrapes_again_is_downloaded_with_the_pages_it_still_has() {
+    on_runtime(async {
+        let (api, raw) = fixture().await;
+        raw.serve("/1-1.webp", vec![raw::whole(b"page-1")]);
+        let mut body = images(1, &book(AKIRA), &[(raw.url("/1-1.webp"), None)]);
+        body["data"]["scrapingStatus"] = "process".into();
+        mount(&api, 1, &body).await;
+        let rig = rig(Setup::on(&api.uri()));
+        assert_eq!(ends(&rig).await, State::Done);
+        assert_eq!(std::fs::read(rig.file(1, PAGE)).expect("file"), b"page-1");
     });
 }
 
