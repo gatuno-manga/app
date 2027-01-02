@@ -344,5 +344,9 @@ fn an_open_page_follows_the_choices_that_went_back() {
         rig.settings.recover(LOCKED).expect("written");
         let replaced = |state: &State| state.choices == LockChoices::Replaced;
         states.wait_for(replaced).await.expect("the page is alive");
+        // Another page ends it; no value of the lock changes with that.
+        rig.lock.open_page().told_choices();
+        let gone = |state: &State| state.choices == LockChoices::Kept;
+        states.wait_for(gone).await.expect("the page is alive");
     });
 }
