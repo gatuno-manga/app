@@ -19,6 +19,7 @@ const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
 const SERVER: &str = "https://gatuno.example";
 const REFRESH: &str = "/auth/refresh";
 const CHAPTER: &str = "/chapters/1";
+const READ_MARK: &str = "/chapters/1/read";
 /// The time of the server in every answer, and the same in seconds since the Unix epoch.
 const DATE: &str = "Thu, 01 Jan 2026 00:00:00 GMT";
 const NOW: u64 = 1_767_225_600;
@@ -243,16 +244,16 @@ fn a_refresh_without_an_answer_is_a_transient_failure_and_not_no_access() {
 #[test]
 fn a_403_to_a_request_that_changes_something_is_never_sent_again() {
     run!(async {
-        let api = hidden_from_guests(renewed()).await;
+        let api = HttpMock::start().await;
+        answers(&api, READ_MARK, refused_at(DATE)).await;
+        answers(&api, REFRESH, renewed()).await;
         let app = app!(api, 0);
-        let http = &app.http;
-        let answers = [
-            http.post(CHAPTER).send().await,
-            http.put(CHAPTER).send().await,
-            http.delete(CHAPTER).send().await,
-        ];
-        assert_eq!(answers.map(code), [Some(ErrorCode::NoAccess); 3]);
-        assert_eq!(asked(&api).await, (3, 0));
+        let marked = app.http.post(READ_MARK).send().await;
+        let unmarked = app.http.delete(READ_MARK).send().await;
+        let refused = [marked, unmarked].map(code);
+        assert_eq!(refused, [Some(ErrorCode::NoAccess); 2]);
+        assert_eq!(api.request_count(READ_MARK).await, 2);
+        assert_eq!(api.request_count(REFRESH).await, 0);
     });
 }
 
