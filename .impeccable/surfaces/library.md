@@ -3,15 +3,15 @@
 Anchors a single app surface for `/impeccable critique` and related commands. Facts come from the Gatuno Figma file (page "04 · Telas Mobile (App)", file key `QlUrvomONqwfefHCwTg0Hh`) and the repo; frames were drawn in issue #52 from the existing mobile frames, using only existing components and tokens (Dark theme only). Token keys refer to `.impeccable/design.json`.
 
 ## Route
-- Figma: `/library` (mobile section `859:36`, "Biblioteca e Perfil — /library, /users/:userId")
+- Figma: `/library` (mobile section `859:36`, "Biblioteca · proposta — /library (#452)")
 - Code: no route
 
 ## Figma frames
-- `953:2419` /library — mobile (saved books, tabs Lendo / Salvos / Concluídos, three `Core/Molecule/Livro/Card` list items)
-- `953:2492` /library — mobile · vazio
-- `1112:8220` /library — mobile · barra recolhida (since #266 the same Root bar as the default frame, kept as a scrolled-content frame)
-- `1112:8281` /library — mobile · em breve (antes do #130): the placeholder tab the app ships until #130 builds the screen
-- `1112:8305` /library — mobile · visitante: sign-in prompt
+- `953:2419` /library — compacto (saved books, tabs Lendo / Salvos / Concluídos, three `Core/Molecule/Livro/Card` list items)
+- `953:2492` /library — compacto · vazio
+- `1112:8220` /library — compacto · barra recolhida (since #266 the same Root bar as the default frame, kept as a scrolled-content frame)
+- `1112:8281` /library — compacto · em breve (antes do #130): the placeholder tab the app ships until #130 builds the screen
+- `1112:8305` /library — compacto · visitante: sign-in prompt
 
 ## Figma components used
 - `App/Organism/Shell/Barra superior` Type=Root (title, search, avatar or Guest avatar) and `App/Organism/Shell/Barra inferior` with Biblioteca selected (#169, #170; code in #251 and #172)
