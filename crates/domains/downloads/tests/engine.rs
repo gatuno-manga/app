@@ -46,10 +46,11 @@ fn manifest_path() -> String {
 }
 
 /// Answers the manifest of chapter 1 with `status` for the next `times` requests.
+/// The wait it names is too long for the client, so a 429 reaches the engine at once (#944).
 async fn manifest_mock(api: &HttpMock, status: u16, times: u64) {
     Mock::given(method("GET"))
         .and(path(manifest_path()))
-        .respond_with(ResponseTemplate::new(status))
+        .respond_with(ResponseTemplate::new(status).insert_header("retry-after-long", "60"))
         .up_to_n_times(times)
         .mount(api.server())
         .await;

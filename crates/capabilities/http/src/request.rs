@@ -9,6 +9,7 @@ use http::{HeaderMap, HeaderName, HeaderValue, Method};
 use crate::client::Http;
 use crate::error::HttpError;
 use crate::response::{Download, Response};
+use crate::throttle::Repeats;
 
 /// Where a request goes: a path of the server, or a full URL.
 #[derive(Debug, Clone)]
@@ -63,6 +64,8 @@ pub struct Spec {
     pub(crate) deadline: Option<Duration>,
     /// Which answers are a response.
     pub(crate) accepts: Accepts,
+    /// Whether it is sent again after "too many requests".
+    pub(crate) repeats: Repeats,
     /// The only session the request may be sent in, when the caller names one.
     pub(crate) scope: Option<RequestScope>,
 }
@@ -153,6 +156,7 @@ impl<'client> RequestBuilder<'client> {
                 downgrade: Downgrade::Refused,
                 deadline: None,
                 accepts: Accepts::Success,
+                repeats: Repeats::WhenThrottled,
                 scope: None,
             },
         }
@@ -162,6 +166,13 @@ impl<'client> RequestBuilder<'client> {
     #[must_use]
     pub(crate) const fn refusal_in_body(mut self) -> Self {
         self.spec.refusal = Refusal::StatusOrBody;
+        self
+    }
+
+    /// Whether the request is sent again when the server answers "too many requests".
+    #[must_use]
+    pub(crate) const fn repeats(mut self, repeats: Repeats) -> Self {
+        self.spec.repeats = repeats;
         self
     }
 
@@ -191,8 +202,8 @@ impl<'client> RequestBuilder<'client> {
         self
     }
 
-    /// Limits the whole request to `total`: every redirect, a refresh and its retry, and the
-    /// body. When it runs out, [`RequestBuilder::send`] fails with
+    /// Limits the whole request to `total`: every redirect, a refresh and its retry, the waits
+    /// after "too many requests", and the body. A wait that would end after it is not made. When it runs out, [`RequestBuilder::send`] fails with
     /// [`HttpError::DeadlineExceeded`]. [`RequestBuilder::send_stream`] ends at the head: the
     /// caller bounds the body it reads.
     #[must_use]
@@ -202,8 +213,8 @@ impl<'client> RequestBuilder<'client> {
     }
 
     /// Makes [`RequestBuilder::send`] answer with the [`Response`] of a status outside 2xx too,
-    /// in place of [`HttpError::Status`], for a caller that reads its headers (the wait of a
-    /// 429). That includes a 401 whose token could not be refreshed for a transient reason; a
+    /// in place of [`HttpError::Status`], for a caller that reads it. A 429 is
+    /// sent again first, as for every request. That includes a 401 whose token could not be refreshed for a transient reason; a
     /// refused refresh is still [`HttpError::SessionEnded`]. It does not change [`RequestBuilder::send_stream`].
     #[must_use]
     pub const fn any_status(mut self) -> Self {
@@ -267,7 +278,7 @@ impl<'client> RequestBuilder<'client> {
     /// [`RequestBuilder::send`] apply, except [`RequestBuilder::max_body`], which a stream does
     /// not have: a request with a `max_body` set fails with [`HttpError::InvalidRequest`], and
     /// the caller counts the bytes it takes. A status outside 2xx fails here and the body is not
-    /// read.
+    /// read. A 429 is not sent again: the failure has the wait, and the caller holds.
     ///
     /// # Errors
     /// [`HttpError`]; [`HttpError::code`] is the error code of the failure.
