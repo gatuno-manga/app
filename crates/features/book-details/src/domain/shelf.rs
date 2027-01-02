@@ -199,9 +199,15 @@ pub enum Phase {
         chapters: u32,
     },
     /// Every active chapter waits for the unmetered network of its rule (`DOWN-G3`).
-    WaitingForUnmeteredNetwork,
+    WaitingForUnmeteredNetwork {
+        /// How many.
+        chapters: u32,
+    },
     /// Every active chapter is held, one at least by the connection.
-    WaitingForConnection,
+    WaitingForConnection {
+        /// How many.
+        chapters: u32,
+    },
     /// Nothing is active and some are paused.
     Paused {
         /// How many.
@@ -224,8 +230,8 @@ impl Phase {
         match (active, waiting, held.connection) {
             (0, _, _) => Self::at_rest(all.paused, all.failed),
             (chapters, waiting, _) if chapters != waiting => Self::Downloading { chapters },
-            (_, _, 0) => Self::WaitingForUnmeteredNetwork,
-            _ => Self::WaitingForConnection,
+            (chapters, _, 0) => Self::WaitingForUnmeteredNetwork { chapters },
+            (chapters, _, _) => Self::WaitingForConnection { chapters },
         }
     }
 
@@ -241,8 +247,8 @@ impl Phase {
     const fn action(self) -> Option<Request> {
         match self {
             Self::Downloading { .. }
-            | Self::WaitingForUnmeteredNetwork
-            | Self::WaitingForConnection => Some(Request::Pause),
+            | Self::WaitingForUnmeteredNetwork { .. }
+            | Self::WaitingForConnection { .. } => Some(Request::Pause),
             Self::Paused { .. } => Some(Request::Resume),
             Self::Failed { .. } => Some(Request::Retry),
             Self::Done => None,

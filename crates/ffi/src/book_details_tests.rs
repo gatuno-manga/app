@@ -70,12 +70,12 @@ fn each_phase_crosses_as_itself() {
             BookDetailsPhase::Downloading { chapters: 4 },
         ),
         (
-            model::Phase::WaitingForUnmeteredNetwork,
-            BookDetailsPhase::WaitingForUnmeteredNetwork,
+            model::Phase::WaitingForUnmeteredNetwork { chapters: 1 },
+            BookDetailsPhase::WaitingForUnmeteredNetwork { chapters: 1 },
         ),
         (
-            model::Phase::WaitingForConnection,
-            BookDetailsPhase::WaitingForConnection,
+            model::Phase::WaitingForConnection { chapters: 2 },
+            BookDetailsPhase::WaitingForConnection { chapters: 2 },
         ),
         (
             model::Phase::Paused { chapters: 5 },

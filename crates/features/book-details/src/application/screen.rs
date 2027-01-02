@@ -3,7 +3,7 @@
 use std::sync::{Arc, Mutex};
 
 use gatuno_content::Order;
-use gatuno_core::{Ask, BookId, ChapterId};
+use gatuno_core::{Ask, BookId, ChapterId, UserId};
 use gatuno_downloads::{Request, Setting};
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc, watch};
@@ -124,6 +124,24 @@ impl Screen {
     /// nothing.
     pub fn toggle_selected(&self, chapter: &ChapterId) {
         acting::toggle(&self.shared, chapter);
+    }
+
+    /// Whose selection it is: the user of the session of the screen; none for a guest, and until
+    /// the screen read its session.
+    #[must_use]
+    pub fn selection_owner(&self) -> Option<UserId> {
+        let inner = locked(&self.shared.inner);
+        inner
+            .scope
+            .as_ref()
+            .and_then(|each| each.user_id().cloned())
+    }
+
+    /// Starts to pick chapters with `chapters` picked, which the host kept from before its
+    /// process ended. It does nothing when `owner`, the user they were picked by, is not the
+    /// user of this screen. A chapter not loaded yet is picked when its page arrives.
+    pub fn restore_selection(&self, owner: Option<&UserId>, chapters: Vec<ChapterId>) {
+        acting::restore_selection(&self.shared, owner, chapters);
     }
 
     /// Picks every chapter loaded now; one that is loaded later is not picked.

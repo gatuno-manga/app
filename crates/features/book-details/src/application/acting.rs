@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use gatuno_content::Chapter;
-use gatuno_core::{ChapterId, ErrorCode, RequestScope};
+use gatuno_core::{ChapterId, ErrorCode, RequestScope, UserId};
 use gatuno_downloads::{CutShort, DownloadError, Listed, Readiness, Request, Selection, Setting};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use tokio::task::JoinHandle;
@@ -252,6 +252,19 @@ pub(super) fn start_selection(shared: &Shared, first: Option<ChapterId>) {
     shared.select(|_, held| {
         let mut picked = held.take().unwrap_or_default();
         picked.extend(first);
+        *held = Some(picked);
+    });
+}
+
+/// Picks `chapters` again, for the user of the screen alone.
+pub(super) fn restore_selection(shared: &Shared, owner: Option<&UserId>, chapters: Vec<ChapterId>) {
+    let scope = locked(&shared.inner).scope.clone();
+    if scope.is_none_or(|each| each.user_id() != owner) {
+        return;
+    }
+    shared.select(|_, held| {
+        let mut picked = held.take().unwrap_or_default();
+        picked.extend(chapters);
         *held = Some(picked);
     });
 }

@@ -15,7 +15,9 @@ use gatuno_http::{
 };
 use gatuno_images::rounds::{FORGOTTEN_AFTER, ROUND_PAUSES};
 use gatuno_images::unanswered::MAX_UNANSWERED;
-use gatuno_images::{Directories, ImageError, ImageResource, Images, MAX_LIMITED_DOWNLOADS};
+use gatuno_images::{
+    Directories, ImageError, ImageResource, Images, MAX_LIMITED_DOWNLOADS, Pace, PageResource,
+};
 use gatuno_store::Migrations;
 use gatuno_testkit::{block_on_paused, in_memory_store, signed_in_session};
 use http::{HeaderMap, StatusCode};
@@ -909,4 +911,67 @@ async fn newcomer() {
 #[test]
 fn an_overloaded_server_puts_off_the_images_that_just_failed_too() {
     run(newcomer());
+}
+
+fn page(name: &str) -> PageResource {
+    PageResource {
+        resource_id: name.to_owned(),
+        source: format!("/image/{name}"),
+        pace: Pace::Free,
+    }
+}
+
+impl Scene {
+    /// Whether the page may be asked for again, or `None` when nothing is said for [`LONG`].
+    async fn page_again(&self, name: &str) -> Option<bool> {
+        let wait = self.images.may_ask_page_again(page(name));
+        timeout(LONG, wait).await.ok()
+    }
+}
+
+/// A page whose request got no answer, and one refused because the server was known to be away.
+async fn pages_after_the_reconnection() {
+    let scene = scene(Mode::Away);
+    scene.fails_away("a").await;
+    scene.fails_away("b").await;
+    scene.still_waits("a").await;
+    scene.still_waits("b").await;
+
+    scene.server.turn(Mode::Answering);
+    scene.http.set_reachability(Reachability::Reachable);
+
+    scene.is_let_and_loads("a").await;
+    scene.is_let_and_loads("b").await;
+}
+
+impl Scene {
+    async fn fails_away(&self, name: &str) {
+        let answer = self.images.page(page(name)).await;
+        assert_eq!(answer.map(drop), Err(ImageError::Unreachable));
+    }
+
+    async fn still_waits(&self, name: &str) {
+        assert_eq!(self.page_again(name).await, None);
+    }
+
+    async fn is_let_and_loads(&self, name: &str) {
+        assert_eq!(self.page_again(name).await, Some(true));
+        assert!(self.images.page(page(name)).await.is_ok());
+    }
+}
+
+#[test]
+fn a_page_that_got_no_answer_is_asked_again_after_the_reconnection() {
+    run(pages_after_the_reconnection());
+}
+
+async fn refused_page() {
+    let scene = scene(Mode::Refusing);
+    assert!(scene.images.page(page("a")).await.is_err());
+    assert_eq!(scene.page_again("a").await, Some(false));
+}
+
+#[test]
+fn a_refused_page_is_not_asked_again() {
+    run(refused_page());
 }

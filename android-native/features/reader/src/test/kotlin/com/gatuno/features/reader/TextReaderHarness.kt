@@ -266,6 +266,9 @@ internal class TextReaderObject(
     val screens = mutableListOf<TextScreenFake>()
     val opened = mutableListOf<com.gatuno.testing.fakes.OpenedReader>()
 
+    /** Told each screen object as it is opened, to script it before the screen uses it. */
+    var onScreen: (TextScreenFake) -> Unit = {}
+
     override fun open(
         chapterId: ChapterId,
         page: UInt?,
@@ -273,6 +276,9 @@ internal class TextReaderObject(
         opened +=
             com.gatuno.testing.fakes
                 .OpenedReader(chapterId, page)
-        return TextScreenFake(first).also { screens += it }
+        return TextScreenFake(first).also {
+            screens += it
+            onScreen(it)
+        }
     }
 }

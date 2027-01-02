@@ -221,6 +221,10 @@ impl PageFiles for DiskPages {
         Box::pin(page_file(&self.images, request))
     }
 
+    fn may_ask_again<'port>(&'port self, request: &'port PageRequest) -> PortFuture<'port, bool> {
+        Box::pin(self.images.may_ask_page_again(resource_of(request)))
+    }
+
     fn missing(&self, request: &PageRequest) {
         self.images.page_missing(&resource_of(request));
     }
