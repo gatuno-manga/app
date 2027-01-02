@@ -11,7 +11,7 @@ use crate::domain::ScanGroup;
 /// The groups of a stored manifest. It is null in a row of before, which has none until the
 /// server sends the chapter again.
 pub(super) const MIGRATION: Migration = Migration {
-    version: 8,
+    version: 7,
     sql: "ALTER TABLE content_manifests ADD COLUMN scan_groups TEXT;",
 };
 

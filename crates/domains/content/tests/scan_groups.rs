@@ -155,7 +155,7 @@ fn a_new_answer_replaces_the_stored_groups() {
 
 /// A store at the version before the groups, with one text chapter in it.
 fn store_of_before(root: &Path) {
-    let added = MIGRATIONS.iter().position(|step| step.version == 8);
+    let added = MIGRATIONS.iter().position(|step| step.version == 7);
     let before = &MIGRATIONS[..added.expect("the migration of the groups")];
     let set = MigrationSet::new("gatuno-content", Tier::Domain, before);
     let database = Database::open(root, &[set]).expect("store");
