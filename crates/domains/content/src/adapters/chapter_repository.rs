@@ -90,7 +90,10 @@ impl ServerChapters {
             ),
         )
         .await;
-        loaded(read)
+        loaded(read).map(|found| Loaded {
+            value: cache.keeping_open(&scope, found.value),
+            origin: found.origin,
+        })
     }
 
     async fn load_manifest(

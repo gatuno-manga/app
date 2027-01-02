@@ -138,6 +138,20 @@ fn a_chapter_with_no_content_yet_fails_as_not_found() {
 }
 
 #[test]
+fn a_chapter_the_server_scrapes_again_is_downloaded_with_the_pages_it_still_has() {
+    on_runtime(async {
+        let (api, raw) = fixture().await;
+        raw.serve("/1-1.webp", vec![raw::whole(b"page-1")]);
+        let mut body = images(1, &book(AKIRA), &[(raw.url("/1-1.webp"), None)]);
+        body["data"]["scrapingStatus"] = "process".into();
+        mount(&api, 1, &body).await;
+        let rig = rig(Setup::on(&api.uri()));
+        assert_eq!(ends(&rig).await, State::Done);
+        assert_eq!(std::fs::read(rig.file(1, PAGE)).expect("file"), b"page-1");
+    });
+}
+
+#[test]
 fn a_text_chapter_has_no_file_and_is_done() {
     on_runtime(async {
         let api = HttpMock::start().await;
