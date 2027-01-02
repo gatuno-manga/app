@@ -1,5 +1,6 @@
 package com.gatuno.features.browse.components.molecules
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -64,12 +65,13 @@ internal fun BooksEnd(
     footer: BooksFooter,
     onCommand: (BooksCommand) -> Unit,
     modifier: Modifier = Modifier,
+    @StringRes reason: Int? = null,
 ) {
     when (footer) {
         BooksFooter.Nothing -> Unit
         BooksFooter.Loading -> LoadMoreFooter(LoadMoreState.Loading, modifier)
-        BooksFooter.AppendFailed -> FailedEnd(R.string.browse_books_load_more_error, onCommand, modifier)
-        BooksFooter.RefreshFailed -> FailedEnd(R.string.browse_books_load_failed, onCommand, modifier)
+        BooksFooter.AppendFailed -> FailedEnd(reason ?: R.string.browse_books_load_more_error, onCommand, modifier)
+        BooksFooter.RefreshFailed -> FailedEnd(reason ?: R.string.browse_books_load_failed, onCommand, modifier)
         BooksFooter.Paused -> PausedEnd(ButtonState.Enabled, onCommand, modifier)
         BooksFooter.PausedRefreshing -> PausedEnd(ButtonState.Loading, onCommand, modifier)
         BooksFooter.EndOfSaved ->
@@ -84,7 +86,7 @@ internal fun BooksEnd(
 
 @Composable
 private fun FailedEnd(
-    message: Int,
+    @StringRes message: Int,
     onCommand: (BooksCommand) -> Unit,
     modifier: Modifier = Modifier,
 ) {

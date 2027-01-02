@@ -265,7 +265,7 @@ fn accept(shelf: &mut Shelf, answer: Answer) {
         Ok(loaded) => {
             shelf.held = match loaded.origin {
                 Origin::Server => Held::Fresh,
-                Origin::Cache => Held::Copy,
+                Origin::Cache | Origin::Limited => Held::Copy,
             };
             shelf.put(Options::Ready(loaded.value.into()));
         }

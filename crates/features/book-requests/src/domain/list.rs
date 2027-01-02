@@ -29,6 +29,9 @@ pub enum Source {
     /// This device, because the server cannot be reached: they may be out of date and there may
     /// be more.
     Saved,
+    /// This device, because the server is there and said "too many requests" (#973). A list
+    /// shows it as [`Source::Saved`] that failed with that code, which says why and offers Retry.
+    Limited,
 }
 
 /// Whether the list goes on after the last request shown.
@@ -111,8 +114,13 @@ impl ListState {
     /// `requests` are those of the page, with the ones created since it was asked for.
     pub fn replace(&mut self, page: &Page, requests: Vec<BookRequest>) {
         self.requests = requests;
-        self.source = Some(page.source);
-        self.load = Load::Ready(after_first(page));
+        (self.source, self.load) = match page.source {
+            Source::Limited => (
+                Some(Source::Saved),
+                Load::Failed(Failure::Code(ErrorCode::TooManyRequests)),
+            ),
+            source => (Some(source), Load::Ready(after_first(page))),
+        };
     }
 
     /// A later page. A request already shown is brought up to date where it is. A full page with
@@ -164,7 +172,7 @@ const fn after_later(page: &Page, sizes: (usize, usize)) -> More {
 
 const fn after_first(page: &Page) -> More {
     match page.source {
-        Source::Saved => More::Unknown,
+        Source::Saved | Source::Limited => More::Unknown,
         // `REQ-C2`: another page is assumed only when this one is exactly full.
         Source::Server if page.listed == PAGE_SIZE => More::Available,
         Source::Server => More::Exhausted,

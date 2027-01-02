@@ -51,6 +51,10 @@ const fn refreshed_of(loaded: &Result<Loaded, RefreshError>) -> Refreshed {
             ..
         })
         | Err(RefreshError::Failed(ErrorCode::Offline)) => Refreshed::Offline,
+        Ok(Loaded {
+            origin: Origin::Limited,
+            ..
+        }) => Refreshed::Limited,
         Ok(_) | Err(_) => Refreshed::Settled,
     }
 }

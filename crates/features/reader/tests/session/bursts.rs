@@ -52,6 +52,10 @@ impl ProgressWriter for SlowWriter {
         self.stored.open(reached)
     }
 
+    fn take_over(&self, reached: &Reached) -> Result<Opened, ReportFailure> {
+        self.stored.take_over(reached)
+    }
+
     fn save(&self, reached: &Reached) -> Result<ReadState, ReportFailure> {
         self.stored.save(reached)
     }

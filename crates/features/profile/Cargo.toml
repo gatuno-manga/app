@@ -18,7 +18,7 @@ gatuno-account = { path = "../../domains/account", version = "0.1.0" }
 gatuno-core = { path = "../../core", version = "0.1.0" }
 gatuno-http = { path = "../../capabilities/http", version = "0.1.0" }
 gatuno-session = { path = "../../capabilities/session", version = "0.1.0" }
-tokio = { workspace = true, features = ["macros", "rt", "sync"] }
+tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 
 [dev-dependencies]
 base64 = { version = "=0.22.1", default-features = false, features = ["std"] }

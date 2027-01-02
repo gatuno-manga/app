@@ -301,6 +301,9 @@ pub enum BookDetailsSource {
     Server,
     /// The server did not, and the copy of this device did.
     Cache,
+    /// The server said "too many requests", and the copy of this device answered. Saved data,
+    /// with the server there.
+    Limited,
 }
 
 impl From<model::Source> for BookDetailsSource {
@@ -308,6 +311,7 @@ impl From<model::Source> for BookDetailsSource {
         match source {
             model::Source::Server => Self::Server,
             model::Source::Cache => Self::Cache,
+            model::Source::Limited => Self::Limited,
         }
     }
 }

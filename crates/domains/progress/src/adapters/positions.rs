@@ -7,6 +7,7 @@ use gatuno_content::CachedStanding;
 use gatuno_core::{BookId, ChapterId, UserId};
 use gatuno_store::rusqlite::{self, Connection, Row};
 
+use super::rows;
 use super::store::{StoredProgress, failed};
 use crate::domain::{BookPosition, Known, Local, PositionStore, ProgressError, SyncState, UserKey};
 
@@ -21,16 +22,16 @@ fn local_row(row: &Row<'_>) -> rusqlite::Result<Option<(String, Local)>> {
     Ok(read.map(|(chapter, sync)| (book, Local { chapter, sync })))
 }
 
-/// The local rows of one table, by book, in the order of `order`.
+/// The rows of one table that the user `?1` reads, by book, in the order of `order`.
 fn local(
     connection: &Connection,
-    (table, order): (&str, &str),
+    (table, owned, order): (&str, &str, &str),
     (user, books): (&UserKey, &[BookId]),
 ) -> rusqlite::Result<HashMap<String, Vec<Local>>> {
     let marks = vec!["?"; books.len()].join(", ");
     let sql = format!(
         "SELECT book_id, chapter_id, sync_state FROM {table} \
-         WHERE user_key = ? AND book_id IN ({marks}) ORDER BY {order}"
+         WHERE {owned} AND book_id IN ({marks}) ORDER BY {order}"
     );
     let ids = books.iter().map(BookId::as_str);
     let values = std::iter::once(user.as_text()).chain(ids);
@@ -59,12 +60,16 @@ fn read(
     let cached: Vec<CachedStanding> =
         gatuno_content::adapters::standings(connection, account(user), books)?;
     let asked = (user, books);
-    let rows = local(connection, ("progress_entries", "sequence DESC"), asked)?;
-    let marks = local(connection, ("progress_read_marks", "chapter_id"), asked)?;
+    // The rows the other queries read: before a pull, also the guest's where the user has none.
+    let shown = rows::visible();
+    let entries = ("progress_entries AS entry", shown.as_str(), "sequence DESC");
+    let found = local(connection, entries, asked)?;
+    let own = ("progress_read_marks", "user_key = ?1", "chapter_id");
+    let marks = local(connection, own, asked)?;
     let position = |book: &BookId| {
         let known = Known {
             cached: cached.iter().find(|each| each.book_id == *book),
-            rows: rows.get(book.as_str()).map_or(&[], Vec::as_slice),
+            rows: found.get(book.as_str()).map_or(&[], Vec::as_slice),
             marks: marks.get(book.as_str()).map_or(&[], Vec::as_slice),
         };
         known.position().map(|found| (book.clone(), found))

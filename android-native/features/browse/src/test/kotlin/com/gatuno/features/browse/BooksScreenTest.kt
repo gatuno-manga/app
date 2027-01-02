@@ -49,6 +49,7 @@ import com.gatuno.core.ffi.BrowseState
 import com.gatuno.core.ffi.BrowseYearOperator
 import com.gatuno.core.ffi.CardReading
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.featureapi.route.BrowseRoute
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -293,6 +294,26 @@ class BooksScreenTest {
         rule.waitForIdle()
 
         assertEquals("retry", fixture.commands.last())
+    }
+
+    @Test
+    fun `a throttled refresh or first load says why (#973)`() {
+        val throttled = BrowseLoad.Failed(BrowseFailure.Failed(ErrorCode.TooManyRequests()))
+        val fixture = shown(listed(3))
+        fixture.state = listed(3, throttled)
+        rule.waitForIdle()
+
+        val why = hasText(text(DesignR.string.error_code_too_many_requests))
+        rule.onNode(card(1)).assertExists()
+        rule.onNode(why).assertIsDisplayed()
+        list().performScrollToNode(why)
+        rule.onAllNodes(why).assertCountEquals(2)
+
+        fixture.state = listed(0, throttled)
+        rule.waitForIdle()
+
+        rule.onNode(isPolite and why).assertIsDisplayed()
+        rule.onNode(button(text(DesignR.string.error_retry))).assertExists()
     }
 
     // The views with no book
