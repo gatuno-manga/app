@@ -6,7 +6,7 @@ use gatuno_core::ErrorCode;
 
 use super::{
     AppLockChangeError, AppLockGrace, AppLockPageState, DeviceCredential, DeviceScreenLock,
-    LockMode, PromptOpen,
+    LockChoices, LockMode, PromptOpen,
 };
 
 #[test]
@@ -17,6 +17,7 @@ fn every_field_of_the_state_crosses() {
         grace: Some(AppLockGrace::FiveMinutes),
         screen_lock: DeviceScreenLock::Absent,
         prompt: PromptOpen::Showing,
+        choices: LockChoices::Replaced,
     };
     let wanted = AppLockPageState {
         lock: LockMode::Enabled,
@@ -24,6 +25,7 @@ fn every_field_of_the_state_crosses() {
         grace: Some(AppLockGrace::FiveMinutes),
         screen_lock: DeviceScreenLock::Absent,
         prompt: PromptOpen::Showing,
+        choices: LockChoices::Replaced,
     };
     assert_eq!(AppLockPageState::from(state), wanted);
 }

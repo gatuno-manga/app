@@ -10,7 +10,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 
 use gatuno_preferences::{
-    DeviceCredential, LockMode, LockSnapshot, LockTurn, LockValues, PreferencesError, Settings,
+    DeviceCredential, LockChoices, LockMode, LockSnapshot, LockTurn, LockValues, PreferencesError,
+    Settings, Watch,
 };
 use tokio::runtime::Handle;
 
@@ -103,12 +104,26 @@ impl Desk {
         }
     }
 
+    pub(crate) fn notice(&self) -> Watch<LockChoices> {
+        self.settings.lock_notice().subscribe()
+    }
+
+    pub(crate) fn answer_notice(&self) {
+        self.settings.answer_lock_notice();
+    }
+
     pub(super) fn settings(&self) -> &Settings {
         &self.settings
     }
 
     pub(super) fn device(&self) -> &dyn DevicePort {
         self.device.as_ref()
+    }
+
+    /// Keeps that the person was told of the choices, off this thread. It is queued at this call.
+    pub(super) fn told_choices(&self) {
+        // Nobody waits for it: one that did not end is told again by the next page.
+        drop(self.queue.run(keep_told));
     }
 
     /// Asks for `change` at this call, made in `visit` of a page, and answers how it ended. The
@@ -197,6 +212,15 @@ async fn finished(
         },
     };
     make_proven(&desk, change, &granted.claim).await
+}
+
+fn keep_told(settings: &Settings) {
+    settings.told_lock_choices().unwrap_or_else(|error| {
+        tracing::warn!(
+            ?error,
+            "that the person was told of the app lock was not kept"
+        );
+    });
 }
 
 /// The values, read again when one of them could not be. Values that were read stay as they are:

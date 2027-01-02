@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -133,27 +134,34 @@ private fun TabsScreen(
     val tabs = AppNavState(deps.table.tabs().map { tabOf(it) }, shell.stacks.selected.intValue)
     val area =
         remember(shell, graphs, claims) {
-            movableContentOf {
-                CompositionLocalProvider(LocalOfflineBannerClaims provides claims) { TabArea(shell, graphs) }
+            movableContentOf { foot: WindowInsets ->
+                CompositionLocalProvider(LocalOfflineBannerClaims provides claims) {
+                    TabArea(deps, shell, graphs, foot)
+                }
             }
         }
     BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         if (maxWidth >= GatunoSizes.breakpointMedium) {
             Row(Modifier.fillMaxSize()) {
                 AppNavigationRail(tabs, shell::selectTab)
-                RailContent(banner, Modifier.weight(1f)) { area() }
+                RailContent(banner, Modifier.weight(1f)) { foot -> area(foot) }
             }
         } else {
-            PhoneTabs(tabs, banner, shell::selectTab) { area() }
+            PhoneTabs(tabs, banner, shell::selectTab) { foot -> area(foot) }
         }
     }
 }
 
-/** Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`). */
+/**
+ * Every tab's host stays composed, so its stack and the state of its screens stay alive (`HOME-C14`).
+ * What is said over whichever tab is shown keeps clear of [foot].
+ */
 @Composable
 private fun TabArea(
+    deps: ShellDeps,
     shell: ShellController,
     graphs: TabGraphs,
+    foot: WindowInsets,
 ) {
     Box(Modifier.fillMaxSize()) {
         shell.stacks.tabs.forEachIndexed { index, controller ->
@@ -169,6 +177,7 @@ private fun TabArea(
                 }
             }
         }
+        TabNotice(deps, foot)
     }
 }
 

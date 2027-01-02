@@ -8,8 +8,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use gatuno_preferences::{
-    DeviceCredential, LockMode, LockState, LockValues, PreferencesError, ProtectedRead,
-    SecretProtected, Settings, SettingsFile, Unreadable, open,
+    DeviceCredential, LockChoices, LockMode, LockState, LockValues, PreferencesError,
+    ProtectedRead, SecretProtected, Settings, SettingsFile, Unreadable, open,
 };
 use gatuno_session::{Owner, Secret, SecretId, SecretStore, SecretStoreError};
 use gatuno_testkit::FakeSecretStore;
@@ -150,6 +150,35 @@ fn a_replacement_stopped_after_any_step_leaves_the_lock_on() {
         // The write that finds the lost key, the deletion, three writes.
         let lost = (0..10).find(|steps| stopped_after(*steps, Key::Lost, mode));
         assert_eq!(lost, Some(5));
+    }
+}
+
+/// Stops a replacement with the defaults after `steps` changes of the store and completes it.
+fn told_after_a_stop(steps: usize, key: Key) {
+    let reset = LockValues {
+        credential: DeviceCredential::Allowed,
+        ..values(LockMode::Enabled)
+    };
+    let rig = Rig::new(key);
+    rig.store.stop_after(steps);
+    let ended = rig.process().recover(reset);
+    rig.store.stop_after(usize::MAX);
+    let after = rig.process();
+    if ended.is_err() {
+        assert_eq!(after.lock_choices().get(), LockChoices::Replaced);
+        after.recover(reset).expect("repeated");
+    }
+    let told = rig.process().lock_choices().get();
+    assert_eq!(told, LockChoices::Replaced, "{steps} {key:?}");
+}
+
+/// The values written before the stop are read as choices afterwards, so what is to be told is
+/// kept before the first of them.
+#[test]
+fn a_replacement_stopped_after_any_step_is_still_to_be_told() {
+    for steps in 0..STEPS {
+        told_after_a_stop(steps, Key::Kept);
+        told_after_a_stop(steps, Key::Lost);
     }
 }
 

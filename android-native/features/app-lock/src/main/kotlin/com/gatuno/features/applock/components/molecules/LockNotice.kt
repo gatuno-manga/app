@@ -18,11 +18,12 @@ import com.gatuno.designsystem.theme.GatunoSpacing
 private val IconSize = 24.dp
 
 /**
- * Says that the device has no screen lock. It can come while the page is open, after a return from
- * the system settings, so it is a live region (`LOCK-A2`).
+ * Says something of the page that is not about one control: that the device has no screen lock, or
+ * that a choice went back to its default. Both can come while the page is open, so it is a live
+ * region (`LOCK-A2`).
  */
 @Composable
-internal fun NoScreenLockNotice(
+internal fun LockNotice(
     text: String,
     modifier: Modifier = Modifier,
 ) {
