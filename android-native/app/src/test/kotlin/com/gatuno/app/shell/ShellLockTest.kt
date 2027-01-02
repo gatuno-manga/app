@@ -162,6 +162,33 @@ internal class ShellLockTest : ShellTest() {
         screen("Profile").assertDoesNotExist()
     }
 
+    /** While it moves, a cover is drawn in an overlay of the whole tab and not in its page (`BOOK-C12`). */
+    @Test
+    fun a_lock_while_a_cover_moves_to_its_page_leaves_only_the_lock_cover() {
+        show()
+        fixture.screens.covers
+            .getValue("Home")
+            ?.tapped(CARD, null)
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { fixture.shell.open(Destination.BookDetails(BOOK)) }
+        repeat(A_FEW_FRAMES) { compose.mainClock.advanceTimeByFrame() }
+        compose.onNodeWithTag("cover Home").assertExists()
+        compose.onNodeWithTag("cover BookDetails").assertExists()
+
+        compose.runOnUiThread { app.tell(LOCKED) }
+        repeat(2) { compose.mainClock.advanceTimeByFrame() }
+        assertOnlyTheCover()
+        compose.onNodeWithTag("cover BookDetails").assertDoesNotExist()
+
+        compose.mainClock.autoAdvance = true
+        tell(NAV)
+        screen("BookDetails 0").assertIsDisplayed()
+        back()
+        screen("Home").assertIsDisplayed()
+        compose.onNodeWithTag("cover Home").assertIsDisplayed()
+        compose.onNodeWithTag("cover BookDetails").assertDoesNotExist()
+    }
+
     @Test
     fun back_leaves_neither_the_cover_nor_the_app_and_pops_nothing() {
         show()
@@ -190,5 +217,6 @@ internal class ShellLockTest : ShellTest() {
 
     private companion object {
         const val LINE = 30
+        const val A_FEW_FRAMES = 5
     }
 }

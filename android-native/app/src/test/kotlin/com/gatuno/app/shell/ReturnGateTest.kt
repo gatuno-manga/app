@@ -18,6 +18,7 @@ import com.gatuno.featureapi.window.activity
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -134,6 +135,37 @@ internal class ReturnGateTest {
         assertTrue(SCREEN in shownTexts())
         assertTrue("the dialog is back", DIALOG in shownTexts())
         assertEquals("nothing was composed anew", composed, fixture.screens.entered)
+    }
+
+    /** The sheet of a book card is drawn only while its page is started: leaving would take it away. */
+    @Test
+    fun a_sheet_of_a_book_card_is_as_it_was_after_a_return_that_does_not_lock() {
+        open()
+        fixture.screens.sheet = true
+        settle()
+        val window = WindowInspector.getGlobalWindowViews().last()
+        assertTrue(SHEET in shownTexts())
+        leave()
+        comeBack()
+        assertNothingOfTheApp()
+
+        tell(Cover.CLEAR)
+        assertTrue(SHEET in shownTexts())
+        assertSame("the sheet was opened anew", window, WindowInspector.getGlobalWindowViews().last())
+    }
+
+    @Test
+    fun a_sheet_of_a_book_card_waits_under_the_cover_for_the_unlock() {
+        open()
+        fixture.screens.sheet = true
+        settle()
+        leave()
+        comeBack()
+        tell(Cover.LOCKED)
+        assertEquals(setOf(COVER), frames.flatten().toSet())
+
+        tell(Cover.CLEAR)
+        assertTrue(SHEET in shownTexts())
     }
 
     @Test
@@ -331,6 +363,7 @@ internal class ReturnGateTest {
 
     private companion object {
         const val COVER = "lock cover"
+        const val SHEET = "sheet Home"
         const val QUESTION = "question of the cover"
         const val SCREEN = "screen Home"
         const val DIALOG = "dialog Home"
