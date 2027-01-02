@@ -97,7 +97,7 @@ SET-G1 (#387, provisional until #543): Light `color/primary` is `#b65400` and Li
 | `leitura/destaque` | `color/primary-12` |
 | `leitura/borda` | `color/border` |
 
-`leitura/sobre-acento` is the text on the accent, such as the label of the Retry of a reader view (#847): `#ffffff` in Sépia and Creme and `#000000` in Alto contraste, 4.5:1 or more in each. **It is not in the Figma file yet**: the collection needs the variable with these values, and with an alias of `color/on-primary` in the Padrão mode.
+`leitura/sobre-acento` is the text on the accent, such as the label of the Retry of a reader view (#847): `#ffffff` in Sépia and Creme and `#000000` in Alto contraste, 4.5:1 or more in each. In the Padrão mode it is an alias of `color/on-primary`.
 
 Text and soft text reach 4.5:1 on the background and the surface of the five app themes. The accent reaches 3:1, enough for icons and controls; as text on the background it is 4.3:1 in Light, the ratio of `color/primary` on every page of that theme.
 
