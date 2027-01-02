@@ -104,7 +104,7 @@ private data class Drawing(
 )
 
 /** What the column keeps of its images, by list index. */
-private class Images {
+internal class Images {
     /** Which are there or failed. */
     val settled = mutableStateMapOf<Int, Boolean>()
 

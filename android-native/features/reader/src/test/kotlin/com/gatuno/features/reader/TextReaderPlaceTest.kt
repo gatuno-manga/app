@@ -6,6 +6,8 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -257,6 +259,19 @@ class TextReaderPlaceTest {
     }
 
     @Test
+    fun a_chapter_scrolled_back_to_its_start_stays_there_on_a_new_layout() {
+        val harness = harness()
+        harness.show()
+        harness.scroll()
+        repeat(3) { harness.scroll(-0.8f) }
+        rule.onNodeWithText("Chapter 1").assertIsDisplayed()
+
+        harness.values = size(harness, 28)
+
+        rule.onNodeWithText("Chapter 1").assertIsDisplayed()
+    }
+
+    @Test
     fun an_image_that_gets_its_size_keeps_the_middle_paragraph() {
         val blocks = paragraphs(20).toMutableList()
         blocks.add(10, TextBlock.Image(ImageSource("late.png"), "Late"))
@@ -409,6 +424,13 @@ class TextReaderPlaceTest {
                 .single()
                 .first
         assertTrue("$first", first.thousandths.toInt() in 498..502)
+        // No item holds more text than the list can measure.
+        val drawn =
+            rule
+                .onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+                .fetchSemanticsNodes()
+                .flatMap { it.config[SemanticsProperties.Text] }
+        assertTrue(drawn.all { it.length <= LONGEST })
         harness.scroll()
         assertTrue(
             harness.screen.reports
@@ -423,5 +445,6 @@ class TextReaderPlaceTest {
         const val STEPS = 100
         const val STEP_MILLIS = 20L
         const val WAIT = 5_000L
+        const val LONGEST = 5_000
     }
 }
