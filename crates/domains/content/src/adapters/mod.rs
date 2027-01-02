@@ -14,6 +14,7 @@ mod filter;
 mod labels;
 mod owner;
 mod owner_migration;
+mod renditions;
 mod repository;
 mod request;
 mod rows;
