@@ -210,7 +210,7 @@
                 inherit (flakeTools) version;
                 src = pkgs.fetchurl {
                   url = "https://github.com/jaoppb/tools/releases/download/v${flakeTools.version}/tools-v${flakeTools.version}-x86_64-unknown-linux-gnu.tar.gz";
-                  hash = "sha256-6inBhOXnoCqnQPwLAgzTFfX/Lw9zEvnrMcHayHcqw7Y=";
+                  hash = "sha256-pP579udW0u+tPfS35TIWt1PJMxAa+nI0dyvg3GE+QAs=";
                 };
                 sourceRoot = ".";
                 nativeBuildInputs = [ pkgs.autoPatchelfHook ];
