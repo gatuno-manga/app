@@ -9,6 +9,7 @@
 mod board;
 mod feed;
 mod groups;
+mod readings;
 mod screen;
 
 pub use crate::application::screen::{Ports, Screen};

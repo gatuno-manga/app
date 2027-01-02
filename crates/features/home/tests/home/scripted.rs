@@ -6,6 +6,7 @@
     reason = "the fixtures of a test: a failure fails the test"
 )]
 
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -14,10 +15,11 @@ use std::time::Duration;
 use gatuno_content::{ContentError, Loaded, Origin, SensitiveContent};
 use gatuno_core::{Ask, BookId};
 use gatuno_home::domain::{
-    Accounts, HomeBook, Library, PortFuture, Reach, Recents, ServerReach, Sort, Watcher, Watching,
+    Accounts, HomeBook, Library, PortFuture, Positions, Reach, Recents, ServerReach, Sort, Watcher,
+    Watching,
 };
 use gatuno_home::{Ports, Screen};
-use gatuno_progress::{ProgressError, UserKey};
+use gatuno_progress::{ProgressError, Reading, UserKey};
 use tokio::runtime::Handle;
 use tokio::sync::{Semaphore, watch};
 
@@ -296,6 +298,115 @@ async fn recent_held(held: &Held, who: &UserKey) -> Result<Vec<BookId>, Progress
     Ok(vec![book(number)])
 }
 
+/// The readings of `progress`: what each user has in each book, and the reads asked for.
+#[derive(Debug)]
+pub struct Marks {
+    /// What a read finds.
+    pub kept: Mutex<HashMap<(UserKey, BookId), Reading>>,
+    /// Each read: the user and all the books asked for at once.
+    pub asked: Mutex<Vec<(UserKey, Vec<BookId>)>>,
+    /// A read waits for a permit; there are many until a test takes them.
+    pub hold: Semaphore,
+    /// A save: the value is how many there were.
+    pub saves: Knob<u32>,
+}
+
+impl Marks {
+    fn new() -> Self {
+        Self {
+            kept: Mutex::new(HashMap::new()),
+            asked: Mutex::new(Vec::new()),
+            hold: Semaphore::new(1000),
+            saves: Knob::new(0),
+        }
+    }
+
+    /// `who` is at `chapter` of book `number`.
+    pub fn keep(&self, who: &UserKey, (number, chapter): (u32, f64)) {
+        let reading = Reading::Chapter {
+            number: chapter,
+            total: Some(12),
+        };
+        let mut kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        kept.insert((who.clone(), book(number)), reading);
+    }
+
+    /// A save in the reader.
+    pub fn save(&self) {
+        self.saves.set(self.saves.get().saturating_add(1));
+    }
+
+    /// The reads so far.
+    pub fn reads(&self) -> Vec<(UserKey, Vec<BookId>)> {
+        let asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.clone()
+    }
+
+    fn note_read(&self, who: &UserKey, books: &[BookId]) {
+        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
+        asked.push((who.clone(), books.to_vec()));
+    }
+
+    fn find(&self, who: &UserKey, books: Vec<BookId>) -> HashMap<BookId, Reading> {
+        let kept = self.kept.lock().unwrap_or_else(PoisonError::into_inner);
+        let one = |book| found(&kept, who, book);
+        books.into_iter().filter_map(one).collect()
+    }
+}
+
+fn found(
+    kept: &HashMap<(UserKey, BookId), Reading>,
+    who: &UserKey,
+    book: BookId,
+) -> Option<(BookId, Reading)> {
+    let reading = kept.get(&(who.clone(), book.clone())).copied()?;
+    Some((book, reading))
+}
+
+async fn read_held(
+    marks: &Marks,
+    who: &UserKey,
+    books: Vec<BookId>,
+) -> Option<HashMap<BookId, Reading>> {
+    marks.note_read(who, &books);
+    // Read before the hold: a held read answers what there was when it was asked.
+    let answer = marks.find(who, books);
+    marks.hold.acquire().await.expect("open").forget();
+    Some(answer)
+}
+
+#[derive(Debug)]
+struct Saved(Watcher<u32>);
+
+impl Watching<()> for Saved {
+    fn current(&self) {}
+
+    fn changed(&mut self) -> PortFuture<'_, Option<()>> {
+        Box::pin(next_save(&mut self.0))
+    }
+}
+
+async fn next_save(saves: &mut Watcher<u32>) -> Option<()> {
+    saves.changed().await.map(drop)
+}
+
+#[derive(Debug)]
+struct Shelf(Arc<Marks>);
+
+impl Positions for Shelf {
+    fn readings<'port>(
+        &'port self,
+        who: &'port UserKey,
+        books: Vec<BookId>,
+    ) -> PortFuture<'port, Option<HashMap<BookId, Reading>>> {
+        Box::pin(read_held(&self.0, who, books))
+    }
+
+    fn watch(&self) -> Watcher<()> {
+        Box::new(Saved(self.0.saves.watcher()))
+    }
+}
+
 #[derive(Debug)]
 struct Who(Knob<UserKey>);
 
@@ -354,6 +465,8 @@ pub struct Controls {
     pub recents_asked: Arc<AtomicUsize>,
     /// Whether the recent reads fail.
     pub recents_broken: Arc<AtomicBool>,
+    /// The readings of the cards.
+    pub marks: Arc<Marks>,
 }
 
 /// The ports of a screen and the controls that drive them. The reads of the lists are held until
@@ -380,6 +493,7 @@ impl Controls {
             recents: Arc::new(Semaphore::new(0)),
             recents_asked: Arc::new(AtomicUsize::new(0)),
             recents_broken: Arc::new(AtomicBool::new(false)),
+            marks: Arc::new(Marks::new()),
         }
     }
 
@@ -395,6 +509,7 @@ impl Controls {
                 rule: self.rule.clone(),
             }),
             recents: Arc::new(held),
+            positions: Arc::new(Shelf(Arc::clone(&self.marks))),
             accounts: Arc::new(Who(self.who.clone())),
             server: Arc::new(Link(self.link.clone())),
         }
@@ -461,6 +576,7 @@ impl Controls {
             self.link.watchers(),
             self.rule.watchers(),
             self.who.watchers(),
+            self.marks.saves.watchers(),
         ]
         .into_iter()
         .sum()

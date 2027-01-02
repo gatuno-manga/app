@@ -1,8 +1,13 @@
 //! The mapping of the state of the home screen to what crosses the FFI.
 
+use std::collections::HashMap;
+
 use gatuno_content::BookType;
 use gatuno_core::{BookId, ErrorCode};
 use gatuno_home::domain as model;
+use gatuno_progress::Reading;
+
+use crate::progress::CardReading;
 
 use super::{HomeBookType, HomeRetry, HomeSectionError, HomeState, HomeStatus, HomeVisibility};
 
@@ -15,6 +20,30 @@ fn book() -> model::HomeBook {
         book_type: Some(BookType::Manhwa),
         total_chapters: Some(3),
     }
+}
+
+/// The section as it crosses when no card says a thing.
+fn mapped_section(section: &model::Section) -> super::HomeSection {
+    super::HomeSection::over(section, &HashMap::new())
+}
+
+#[test]
+fn a_card_says_what_is_kept_for_its_book_and_nothing_for_another() {
+    let section = model::Section::loading(None).loaded(vec![book()]);
+    let chapter = Reading::Chapter {
+        number: 42.5,
+        total: Some(120),
+    };
+    let kept = HashMap::from([(book().book_id, chapter)]);
+    let said = super::HomeSection::over(&section, &kept).books;
+    let silent = mapped_section(&section).books;
+
+    let wanted = CardReading::Chapter {
+        number: 42.5,
+        total: Some(120),
+    };
+    assert_eq!(said.first().and_then(|each| each.reading), Some(wanted));
+    assert_eq!(silent.first().and_then(|each| each.reading), None);
 }
 
 #[test]
@@ -40,7 +69,7 @@ fn a_section_keeps_its_books_its_error_and_its_sort() {
     let section = model::Section::loading(Some(model::Sort::LATEST_UPDATES))
         .loaded(vec![book()])
         .failed(model::SectionError::Failed(ErrorCode::ServerError));
-    let mapped = super::HomeSection::from(&section);
+    let mapped = mapped_section(&section);
     let seen = (
         mapped.visibility,
         mapped.books.first().and_then(|each| each.book_type),
@@ -82,8 +111,8 @@ fn every_status_maps() {
 fn a_retry_that_runs_maps_on_its_section() {
     let mut section =
         model::Section::loading(None).failed(model::SectionError::Failed(ErrorCode::ServerError));
-    let idle = super::HomeSection::from(&section).retry;
+    let idle = mapped_section(&section).retry;
     section.retried();
-    let running = super::HomeSection::from(&section).retry;
+    let running = mapped_section(&section).retry;
     assert_eq!((idle, running), (HomeRetry::Idle, HomeRetry::Running));
 }

@@ -12,16 +12,19 @@
 //! launch intent under that name, and the app tier maps one to the other variant by variant. The
 //! same holds for [`BrowseLaunch`] and the `LaunchIntent` of a destination.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use gatuno_browse::domain::{self as model, Sort};
 use gatuno_content::{Book, BookType, Logic, Named, Publication, PublicationOperator};
 use gatuno_core::{BookId, ErrorCode};
+use gatuno_progress::Reading;
 use gatuno_store::{MigrationSet, Migrations};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::gate::Gate;
+use crate::progress::CardReading;
 use crate::start::{Feature, Over};
 use crate::stream::{Listener, ListenerFailure, Subscription, Watched};
 
@@ -44,6 +47,7 @@ impl Feature for Browse {
         let wiring = gatuno_browse::Wiring {
             database: over.capabilities.store.database(),
             content: over.domains.content.inner(),
+            progress: over.domains.progress.inner(),
             session: over.capabilities.session.inner(),
             http: over.capabilities.http.inner(),
             runtime: Handle::current(),
@@ -196,7 +200,7 @@ impl From<BrowseBookType> for BookType {
 }
 
 /// A book of the list, with what a card shows.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct BrowseBook {
     /// The id.
     pub book_id: BookId,
@@ -212,10 +216,12 @@ pub struct BrowseBook {
     pub publication_year: Option<u32>,
     /// How many chapters the book has, when the server gave it.
     pub total_chapters: Option<u32>,
+    /// What the card says of the reading; `None` for a book with no progress (`BOOK-C24`).
+    pub reading: Option<CardReading>,
 }
 
-impl From<&Book> for BrowseBook {
-    fn from(book: &Book) -> Self {
+impl BrowseBook {
+    fn over(book: &Book, readings: &HashMap<BookId, Reading>) -> Self {
         Self {
             book_id: book.book_id.clone(),
             title: book.title.clone(),
@@ -224,6 +230,7 @@ impl From<&Book> for BrowseBook {
             book_type: book.book_type.map(BrowseBookType::from),
             publication_year: book.publication,
             total_chapters: book.total_chapters,
+            reading: readings.get(&book.book_id).copied().map(CardReading::from),
         }
     }
 }
@@ -966,7 +973,7 @@ impl From<model::FocusRequest> for BrowseFocusRequest {
 }
 
 /// What the books list screen shows.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct BrowseState {
     /// The query the list answers: it changes at once, before its books arrive.
     pub query: BrowseQuery,
@@ -1006,7 +1013,9 @@ fn state_with(state: &model::State, cross: CrossOptions) -> BrowseState {
     let sheet = state.sheet.as_ref();
     BrowseState {
         query: BrowseQuery::from(&state.query),
-        books: state.books.iter().map(BrowseBook::from).collect(),
+        books: (state.books.iter())
+            .map(|book| BrowseBook::over(book, &state.readings))
+            .collect(),
         total: state.total,
         load: state.load.into(),
         source: state.source.map(BrowseSource::from),
@@ -1387,7 +1396,7 @@ mod tests {
             relations: None,
             list_progress: gatuno_content::ListProgress::default(),
         };
-        let across = BrowseBook::from(&book);
+        let across = BrowseBook::over(&book, &std::collections::HashMap::default());
         assert_eq!(across.description.as_deref(), Some("Neo-Tokyo"));
     }
 
