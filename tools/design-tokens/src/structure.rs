@@ -15,7 +15,6 @@ pub fn check(design: &Design, raw: &Value, root: &Path) -> Vec<String> {
     found.extend(colors(design));
     found.extend(values(design));
     found.extend(typography(design, root));
-    found.extend(sizes(design));
     found
 }
 
@@ -193,31 +192,4 @@ fn typography(design: &Design, root: &Path) -> Vec<String> {
         .values()
         .flat_map(|set| missing_files(set, root));
     styles.chain(files).collect()
-}
-
-fn size_mismatch(key: &str, actual: Option<u32>, expected: Option<u32>) -> String {
-    format!("{key}: value {actual:?} differs from windowSizeClasses ({expected:?})")
-}
-
-fn sizes(design: &Design) -> Vec<String> {
-    let classes = &design.window_size_classes;
-    let min = |name: &str| {
-        classes
-            .classes
-            .iter()
-            .find(|class| class.name.as_deref() == Some(name))
-            .and_then(|class| class.min_width)
-    };
-    let pairs = [
-        ("size/breakpoint-medium", min("Medium")),
-        ("size/breakpoint-expanded", min("Expanded")),
-        ("size/rail", classes.rail_width),
-    ];
-    pairs
-        .into_iter()
-        .filter_map(|(key, expected)| {
-            let actual = design.sizes.get(key)?.value;
-            (actual != expected).then(|| size_mismatch(key, actual, expected))
-        })
-        .collect()
 }

@@ -69,6 +69,8 @@ fun BookActionRow(
         horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.lg),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Decoration: the row is a button named by its text, and a description would be read twice.
+        @Suppress("missing-semantics/error")
         label.icon?.let { Icon(it, contentDescription = null, modifier = shade.size(IconSize), tint = color) }
         Column {
             Text(label.text, shade, color = color, style = MaterialTheme.typography.labelLarge)

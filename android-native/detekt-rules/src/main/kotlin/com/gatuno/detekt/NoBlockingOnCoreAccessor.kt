@@ -1,6 +1,7 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
+import dev.detekt.api.config
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtImportDirective
@@ -22,8 +23,8 @@ import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
  * resolution, so any function with the accessor's name counts as the accessor.
  */
 class NoBlockingOnCoreAccessor(config: Config = Config.empty) :
-    DesignSystemRule(config, "NoBlockingOnCoreAccessor", "Code blocks a thread on the Core accessor.") {
-    private val accessors: List<String> = valueOrDefault("accessors", listOf(DEFAULT_ACCESSOR))
+    DesignSystemRule(config, "Code blocks a thread on the Core accessor.") {
+    private val accessors: List<String> by config(listOf(DEFAULT_ACCESSOR))
 
     override fun visitKtFile(file: KtFile) {
         super.visitKtFile(file)

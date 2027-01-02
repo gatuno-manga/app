@@ -9,7 +9,7 @@ package com.gatuno.designsystem.image
  * it, so nothing in it belongs to a server.
  */
 internal class BlurhashCache<T : Any>(
-    private val capacity: Int,
+    capacity: Int,
     private val decode: (String) -> T?,
 ) {
     private class Decoded<T>(

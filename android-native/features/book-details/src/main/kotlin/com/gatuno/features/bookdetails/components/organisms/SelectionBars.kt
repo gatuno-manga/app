@@ -123,6 +123,8 @@ private fun SelectionActions(
     onAction: (BookDetailsAction) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // A panel over the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(
         modifier = modifier.fillMaxWidth().semantics { isTraversalGroup = true },
         color = sheetColor(),

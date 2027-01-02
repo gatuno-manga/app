@@ -1,6 +1,7 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
+import dev.detekt.api.config
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtDotQualifiedExpression
 import org.jetbrains.kotlin.psi.KtFile
@@ -20,8 +21,8 @@ import org.jetbrains.kotlin.psi.KtSimpleNameExpression
  * Syntactic: no type resolution, so it works on imports, names and file paths.
  */
 class NoGeneratedObjectConstruction(config: Config = Config.empty) :
-    DesignSystemRule(config, "NoGeneratedObjectConstruction", "Feature code constructs a generated UniFFI object.") {
-    private val allowedCoreFiles: List<String> = valueOrDefault("allowedCoreFiles", emptyList())
+    DesignSystemRule(config, "Feature code constructs a generated UniFFI object.") {
+    private val allowedCoreFiles: List<String> by config(emptyList())
 
     override fun visitImportDirective(importDirective: KtImportDirective) {
         super.visitImportDirective(importDirective)

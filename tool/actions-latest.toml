@@ -1,0 +1,13 @@
+# Every `uses:` of the workflows and local actions is at the latest major of its action. Apart from
+# tools.toml because a release by somebody else must not fail a pull request: the "Actions latest"
+# workflow runs it weekly and by hand, and so does `just actions-latest`.
+# Every `tools` config names its repository.
+[github.repository]
+owner = "gatuno-manga"
+name = "app"
+
+[actions]
+latest_major = true
+sha_matches_comment = true
+# Our own reusable workflows have no release to compare with: they are followed at `main`.
+ignore = ["gatuno-manga/workflows"]

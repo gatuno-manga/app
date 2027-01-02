@@ -57,6 +57,8 @@ internal fun ShellErrorScreen(
     onBack: (() -> Unit)? = null,
     onHome: (() -> Unit)? = null,
 ) {
+    // The background of the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(modifier = modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Box(Modifier.windowInsetsPadding(WindowInsets.safeDrawing)) {
             val barTitle = words.barTitle

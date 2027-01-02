@@ -19,6 +19,8 @@ dependencies {
     testImplementation(libs.compose.rules.detekt)
     testImplementation(platform(libs.junit.bom))
     testImplementation(libs.junit.jupiter)
+    // What the engine needs to parse a file outside the Gradle plugin: the standalone analysis API.
+    testRuntimeOnly(libs.detekt.cli)
     testRuntimeOnly(libs.junit.platform.launcher)
 }
 
@@ -27,5 +29,6 @@ tasks.test {
     // The tests lint fixtures with the very config the app build uses, so a
     // threshold edited there fails a test here.
     systemProperty("gatuno.detekt.config", rootDir.resolve("../config/detekt/detekt.yml").absolutePath)
+    systemProperty("gatuno.detekt.typedConfig", rootDir.resolve("../config/detekt/typed.yml").absolutePath)
     systemProperty("gatuno.detekt.fixtures", projectDir.resolve("src/test/resources/fixtures").absolutePath)
 }

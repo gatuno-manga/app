@@ -53,6 +53,8 @@ internal fun SelectionActionButton(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(GatunoSpacing.xs, Alignment.CenterVertically),
     ) {
+        // Decoration: the column is a button named by its text, and a description would be read twice.
+        @Suppress("missing-semantics/error")
         Icon(look.icon, contentDescription = null, Modifier.size(IconSize), color)
         Text(look.label, color = color, textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall)
     }

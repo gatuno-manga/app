@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-/// A failure that prevents generating or checking; broken rules are reported
+/// A failure that prevents enriching or checking; broken rules are reported
 /// as violations instead.
 #[derive(Debug, thiserror::Error)]
 pub enum TokenError {
@@ -14,7 +14,7 @@ pub enum TokenError {
         /// The underlying I/O error.
         source: std::io::Error,
     },
-    /// A generated file could not be written.
+    /// A file could not be written.
     #[error("cannot write {}: {source}", path.display())]
     Write {
         /// The path that could not be written.
@@ -30,8 +30,8 @@ pub enum TokenError {
         /// The parse error.
         source: serde_json::Error,
     },
-    /// The design cannot be turned into Kotlin.
-    #[error("cannot generate the theme: {reason}")]
+    /// The design cannot feed the theme templates.
+    #[error("cannot feed the theme templates: {reason}")]
     Generate {
         /// Why generation stops.
         reason: String,

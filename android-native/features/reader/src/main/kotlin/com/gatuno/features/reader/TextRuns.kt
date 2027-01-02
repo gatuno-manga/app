@@ -44,6 +44,8 @@ internal fun annotated(
         }
     }
 
+// Marks the markup of the book (strong, code) inside a paragraph, whose style is the reader's.
+@Suppress("no-inline-text-style/error")
 private fun AnnotatedString.Builder.append(
     run: Run,
     look: TextLook,

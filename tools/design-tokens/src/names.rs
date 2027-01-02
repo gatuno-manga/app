@@ -32,16 +32,6 @@ pub fn pascal(text: &str) -> String {
         .collect()
 }
 
-/// `Alto contraste` becomes `altoContraste`.
-#[must_use]
-pub fn camel(text: &str) -> String {
-    let name = pascal(text);
-    let mut letters = name.chars();
-    letters.next().map_or_else(String::new, |first| {
-        first.to_lowercase().chain(letters).collect()
-    })
-}
-
 /// `#rrggbb` or `#rrggbbaa` as a Compose `Color(0xAARRGGBB)` literal.
 ///
 /// # Errors
