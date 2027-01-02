@@ -19,6 +19,7 @@ import androidx.lifecycle.withResumed
 import com.gatuno.core.ffi.BookRequestListState
 import com.gatuno.core.ffi.BookRequestLoad
 import com.gatuno.core.ffi.Destination
+import com.gatuno.core.ids.LinkTarget
 import com.gatuno.designsystem.components.ActionIcons
 import com.gatuno.designsystem.components.atoms.AppIconButton
 import com.gatuno.designsystem.components.organisms.PullToRefresh
@@ -39,7 +40,7 @@ import kotlinx.coroutines.launch
 @Immutable
 internal data class ListActions(
     val create: () -> Unit,
-    val openUrl: (String) -> Unit,
+    val openUrl: (LinkTarget) -> Unit,
     val loadMore: () -> Unit,
     val refresh: () -> Unit,
     val retry: () -> Unit,

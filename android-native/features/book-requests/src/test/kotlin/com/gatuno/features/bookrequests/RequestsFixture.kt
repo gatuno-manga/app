@@ -23,6 +23,7 @@ import com.gatuno.core.ffi.BookRequestSource
 import com.gatuno.core.ffi.BookRequestStatus
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ReturnTarget
+import com.gatuno.core.ids.LinkTarget
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.featureapi.Navigator
@@ -49,6 +50,7 @@ internal fun request(number: Int) =
         requestId = "r$number",
         title = "Book $number",
         url = "https://example.com/books/$number",
+        link = LinkTarget("https://example.com/books/$number"),
         reason = null,
         status = BookRequestStatus.PENDING,
         rejectionMessage = null,
@@ -59,6 +61,7 @@ internal val rejected =
     request(0).copy(
         title = TITLE,
         url = ADDRESS,
+        link = LinkTarget(ADDRESS),
         reason = "To read it all",
         status = BookRequestStatus.REJECTED,
         rejectionMessage = "Already in the library",

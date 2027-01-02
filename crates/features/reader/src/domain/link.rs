@@ -1,10 +1,13 @@
-//! The allowlist of link and image references.
+//! The references of a text: the links, which follow the rule of [`LinkTarget`], and the allowlist
+//! of the images.
 //!
-//! A reference is normalised first, the way a browser reads a URL: tabs and line breaks are
+//! An image reference is normalised first, the way a browser reads a URL: tabs and line breaks are
 //! removed and the ends trimmed. Only the normalised value is checked and stored, so a platform
 //! URL parser cannot read a different scheme than the one checked here.
 
-use crate::domain::{ImageSource, InvalidReference, LinkTarget};
+use gatuno_core::LinkTarget;
+
+use crate::domain::{ImageSource, InvalidReference};
 
 /// What a normalised reference is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -15,20 +18,6 @@ enum Reference {
     Relative,
     /// Anything else: another scheme, a colon in the first segment, an absolute path.
     Denied,
-}
-
-impl LinkTarget {
-    /// Checks and normalises `raw`.
-    ///
-    /// # Errors
-    ///
-    /// [`InvalidReference`] unless it is an `http` or `https` URL.
-    pub fn new(raw: &str) -> Result<Self, InvalidReference> {
-        match checked(raw) {
-            Some((value, Reference::Web)) => Ok(Self(value)),
-            _ => Err(InvalidReference),
-        }
-    }
 }
 
 impl ImageSource {
@@ -45,8 +34,8 @@ impl ImageSource {
     }
 }
 
-/// The target a link keeps, or `None` when it is not an `http` or `https` URL (a relative
-/// target is dropped too: a chapter has no base to resolve it against).
+/// The target a link keeps, `None` when [`LinkTarget`] refuses it (a relative target is dropped
+/// too: a chapter has no base to resolve it against). The link keeps its words.
 #[must_use]
 pub fn link_target(raw: &str) -> Option<LinkTarget> {
     LinkTarget::new(raw).ok()

@@ -19,6 +19,8 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BookRequestItem
+import com.gatuno.core.ids.LinkTarget
+import com.gatuno.designsystem.components.ListIcons
 import com.gatuno.designsystem.components.NoteIcons
 import com.gatuno.designsystem.theme.GatunoRadius
 import com.gatuno.designsystem.theme.GatunoSpacing
@@ -36,12 +38,12 @@ private val Shape = RoundedCornerShape(GatunoRadius.lg)
 @Composable
 internal fun RequestCard(
     request: BookRequestItem,
-    onOpenUrl: () -> Unit,
+    onOpenUrl: (LinkTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     CardFrame(modifier) {
         Header(request)
-        LinkRow(request.url, onOpenUrl)
+        Address(request, onOpenUrl)
         Reasons(request)
         request.createdAtMillis?.let { RequestedOn(it, Modifier.padding(top = GatunoSpacing.xs)) }
     }
@@ -84,6 +86,32 @@ private fun Header(
             color = MaterialTheme.colorScheme.onSurface,
         )
         StatusBadge(request.status, Modifier.alignByBaseline())
+    }
+}
+
+/** The address: a link only when the core says it can be opened, else plain text. */
+@Composable
+private fun Address(
+    request: BookRequestItem,
+    onOpenUrl: (LinkTarget) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val link = request.link
+    if (link != null) {
+        LinkRow(request.url, { onOpenUrl(link) }, modifier)
+    } else {
+        val scheme = MaterialTheme.colorScheme
+        CardLine(
+            icon = ListIcons.Source,
+            text = request.url,
+            look =
+                LineLook(
+                    MaterialTheme.typography.bodySmall,
+                    scheme.onSurface,
+                    LocalGatunoColors.current.textSecondary,
+                ),
+            modifier = modifier,
+        )
     }
 }
 

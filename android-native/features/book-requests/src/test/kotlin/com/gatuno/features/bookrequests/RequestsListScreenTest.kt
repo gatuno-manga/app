@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -35,7 +36,6 @@ import com.gatuno.core.ffi.ErrorCode
 import com.gatuno.testing.fakes.LoadingBookRequests
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -149,11 +149,12 @@ class RequestsListScreenTest {
     }
 
     @Test
-    fun `a tap on what is no address opens nothing`() {
-        show(listOfRequests(rejected.copy(url = "not a url")))
+    fun `an address the core gave no link for is plain text with nothing to tap`() {
+        val refused = "https://ana@example.com/"
+        show(listOfRequests(rejected.copy(url = refused, link = null)))
 
-        link("not a url").performClick()
-        assertNull(startedUrl())
+        link(refused).assertDoesNotExist()
+        rule.onNodeWithText(refused).assertIsDisplayed().assertHasNoClickAction()
     }
 
     @Test
