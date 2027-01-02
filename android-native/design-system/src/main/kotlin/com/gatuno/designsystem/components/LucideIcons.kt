@@ -116,6 +116,9 @@ object ShellIcons {
     val Library: ImageVector get() = LibraryIcon
     val Browse: ImageVector get() = BookOpenIcon
     val Back: ImageVector get() = ArrowLeftIcon
+
+    /** Lucide `x`, for what is left as a whole, such as a selection. */
+    val Close: ImageVector = lucide("X", "M18 6 6 18", "m6 6 12 12")
 }
 
 /** Lucide `file-text` (ISC), for a document the app does not open. */
@@ -376,6 +379,9 @@ object ChapterIcons {
 
     /** Lucide `check-check`. */
     val Completed: ImageVector = lucide("CheckCheck", "M18 6 7 17l-5-5", "m22 10-7.5 7.5L13 16")
+
+    /** Lucide `circle-check`, to pick chapters. */
+    val Select: ImageVector = lucide("CircleCheck", "M22 12a10 10 0 1 1-20 0a10 10 0 0 1 20 0z", "m9 12 2 2 4-4")
 
     /** Lucide `arrow-up-down`, the order of the list. */
     val Order: ImageVector = lucide("ArrowUpDown", "m21 16-4 4-4-4", "M17 20V4", "m3 8 4-4 4 4", "M7 4v16")

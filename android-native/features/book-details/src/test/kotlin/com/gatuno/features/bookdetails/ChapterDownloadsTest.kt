@@ -7,8 +7,11 @@ import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.performScrollToNode
+import com.gatuno.core.ffi.BookDetailsAction
 import com.gatuno.core.ffi.BookDetailsDownload
+import com.gatuno.core.ffi.BookDetailsPhase
 import com.gatuno.core.ffi.BookDetailsReading
+import com.gatuno.core.ffi.BookDetailsStrip
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertSame
@@ -31,8 +34,20 @@ class ChapterDownloadsTest {
         finished: Int,
         reading: BookDetailsReading = BookDetailsReading.UNREAD,
     ) = loaded(
-        details((1..1200).map { if (it == 1) chapter(1, reading).with(running(finished)) else chapter(it) }),
+        details((1..1200).map { if (it == 1) chapter(1, reading).with(running(finished)) else chapter(it) })
+            .copy(downloads = NoDownloads.copy(strip = strip(finished))),
     )
+
+    private fun strip(finished: Int) =
+        BookDetailsStrip(
+            downloaded = 0u,
+            total = 1200u,
+            sizeBytes = 0uL,
+            phase = BookDetailsPhase.Downloading(1u),
+            filesFinished = finished.toUInt(),
+            filesPlanned = 1200u,
+            action = BookDetailsAction.PAUSE,
+        )
 
     @Test
     fun `a file that arrives leaves the state as it was, the same object`() {

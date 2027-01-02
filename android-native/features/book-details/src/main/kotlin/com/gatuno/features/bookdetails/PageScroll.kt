@@ -19,8 +19,8 @@ import com.gatuno.core.ffi.BookDetailsPaging
 import com.gatuno.designsystem.window.WindowClass
 import kotlinx.coroutines.flow.first
 
-/** The items around the chapters: the info of the book, the tab, the controls, and the end of the list. */
-private const val ITEMS_AROUND = 4
+/** The items around the chapters: the info of the book, the tab, the downloads, the controls, and the end. */
+private const val ITEMS_AROUND = 5
 
 /** How many rows before the end the next page is asked for. */
 private const val ROWS_AHEAD = 6

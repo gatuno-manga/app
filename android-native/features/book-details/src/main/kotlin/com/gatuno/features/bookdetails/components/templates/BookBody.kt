@@ -45,6 +45,7 @@ internal data class BookPlace(
     val window: WindowClass,
     val scroll: PageScroll,
     val downloads: DownloadsShown,
+    val selecting: Boolean,
 )
 
 /** What the layouts draw, the room the bar takes and the room at the end. */
@@ -86,12 +87,12 @@ private fun partsOf(
 ): BodyParts {
     val details = place.content.details
     val texts = remember(details?.book) { details?.book?.texts() }
-    // The banner has the end of the page then, and its room.
-    val inset = if (place.content.note != SavedNote.None) NoRoom else room.bottom()
+    // The banner or the actions of the selection have the end of the page then, and its room.
+    val inset = if (place.content.note != SavedNote.None || place.selecting) NoRoom else room.bottom()
     val edge = place.window.edge
     return BodyParts(
         header = HeaderContent(place.content.bookId, place.cover, texts, place.content.read, details?.read),
-        chapters = rememberChapters(details, place.downloads),
+        chapters = rememberChapters(details, place.downloads, place.selecting),
         padding = PaddingValues(edge, room.bar() + GatunoSpacing.sm, edge, PageEnd + inset),
     )
 }
