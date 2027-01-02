@@ -46,20 +46,99 @@ fn every_save_bumps_the_revision_and_unsyncs_the_row() {
 }
 
 #[test]
-fn the_highest_page_wins() {
+fn the_newest_save_wins_also_with_a_lower_page() {
     let progress = progress();
     let ada = user(ADA);
-    progress
-        .save(&progress.as_user(&ada), &image((1, 10, 6)))
-        .unwrap();
-    let back = progress
-        .save(&progress.as_user(&ada), &image((1, 10, 2)))
-        .unwrap();
-    assert_eq!(back.page, 6);
-    let forward = progress
-        .save(&progress.as_user(&ada), &image((1, 10, 7)))
-        .unwrap();
+    let scope = progress.as_user(&ada);
+    progress.save(&scope, &image((1, 12, 9))).unwrap();
+    let back = progress.save(&scope, &image((1, 12, 3))).unwrap();
+    assert_eq!(
+        (back.page, back.revision, back.sync),
+        (3, 2, SyncState::Unsynced)
+    );
+    assert_eq!(progress.progress(&ada, &chapter(1)).unwrap(), Some(back));
+    let forward = progress.save(&scope, &image((1, 12, 7))).unwrap();
     assert_eq!(forward.page, 7);
+}
+
+#[test]
+fn a_last_page_that_came_and_went_completes_the_chapter_and_the_later_page_is_kept() {
+    let progress = progress();
+    let ada = user(ADA);
+    let scope = progress.as_user(&ada);
+    let burst = |page, furthest| gatuno_progress::Save {
+        furthest,
+        ..image((1, 20, page))
+    };
+    let short = progress.save(&scope, &burst(3, 18)).unwrap();
+    assert_eq!((short.page, short.completion), (3, Completion::Reading));
+    let row = progress.save(&scope, &burst(17, 19)).unwrap();
+    assert_eq!((row.page, row.completion), (17, Completion::Completed));
+    assert!(!row.is_finished(), "it goes on at page 17");
+}
+
+#[test]
+fn an_open_stores_the_first_page_once_and_never_replaces_a_row() {
+    let progress = progress();
+    let ada = user(ADA);
+    let scope = progress.as_user(&ada);
+    let first = progress.open(&scope, &image((1, 10, 0))).unwrap();
+    assert_eq!(first.map(|row| (row.page, row.revision)), Some((0, 1)));
+    let moved = progress.save(&scope, &image((1, 10, 6))).unwrap();
+    assert_eq!(progress.open(&scope, &image((1, 10, 0))).unwrap(), None);
+    assert_eq!(progress.progress(&ada, &chapter(1)).unwrap(), Some(moved));
+    let other = progress.as_user(&user(common::BOB));
+    let own = progress.open(&other, &image((1, 10, 2))).unwrap();
+    assert_eq!(own.map(|row| row.page), Some(2), "a row is the user's own");
+}
+
+#[test]
+fn an_open_over_a_row_wakes_nobody_and_one_of_an_old_scope_stores_nothing() {
+    let progress = progress();
+    let ada = user(ADA);
+    let scope = progress.as_user(&ada);
+    progress.open(&scope, &image((1, 10, 0))).unwrap();
+    let mut changes = progress.changes();
+    progress.open(&scope, &image((1, 10, 4))).unwrap();
+    let short = std::time::Duration::from_millis(100);
+    let quiet = gatuno_testkit::block_on(async {
+        tokio::time::timeout(short, changes.changed())
+            .await
+            .is_err()
+    });
+    assert!(quiet.unwrap());
+    progress.set(&common::scope_at(1, &ada));
+    assert!(progress.open(&scope, &image((2, 10, 0))).is_err());
+    assert_eq!(progress.progress(&ada, &chapter(2)).unwrap(), None);
+}
+
+#[test]
+fn a_chapter_is_finished_at_its_last_page_or_completed_with_no_known_total() {
+    let row = |page, total_pages, completion| ChapterProgress {
+        page,
+        total_pages,
+        completion,
+        ..ChapterProgress::after(None, &image((1, 10, 0)))
+    };
+    let (reading, completed) = (Completion::Reading, Completion::Completed);
+    let cases = [
+        (row(9, Some(10), completed), true),
+        (row(9, Some(10), reading), true),
+        (row(12, Some(10), reading), true),
+        (row(8, Some(10), reading), false),
+        // Completed and read again.
+        (row(3, Some(10), completed), false),
+        (row(0, None, completed), true),
+        (row(4, Some(0), completed), true),
+        (row(4, None, reading), false),
+    ];
+    for (kept, finished) in cases {
+        assert_eq!(kept.is_finished(), finished, "{kept:?}");
+    }
+    assert_eq!(row(9, Some(10), completed).resume_page(), 0);
+    assert_eq!(row(0, None, completed).resume_page(), 0);
+    assert_eq!(row(3, Some(10), completed).resume_page(), 3);
+    assert_eq!(row(4, None, reading).resume_page(), 4);
 }
 
 #[test]
@@ -74,11 +153,11 @@ fn completed_never_goes_back_to_reading() {
         .save(&progress.as_user(&ada), &image((1, 10, 1)))
         .unwrap();
     assert_eq!(back.completion, Completion::Completed);
-    assert_eq!(back.page, 9);
+    assert_eq!(back.page, 1);
 }
 
 #[test]
-fn a_text_chapter_is_completed_on_open() {
+fn a_text_chapter_is_not_completed_on_open() {
     let progress = progress();
     let ada = user(ADA);
     let row = progress
@@ -93,7 +172,7 @@ fn a_text_chapter_is_completed_on_open() {
             }),
         )
         .unwrap();
-    assert_eq!(row.completion, Completion::Completed);
+    assert_eq!(row.completion, Completion::Reading);
 }
 
 #[test]
@@ -181,7 +260,10 @@ fn a_saved_row_answers_the_read_rule() {
         .unwrap();
     assert!(row.counts_as_read());
     let other = progress.save(&progress.as_user(&ada), &image((1, 10, 0)));
-    assert!(other.unwrap().counts_as_read());
+    assert!(
+        !other.unwrap().counts_as_read(),
+        "back at the start; the read mark is what stays"
+    );
     let fresh = progress
         .save(&progress.as_user(&ada), &image((2, 10, 0)))
         .unwrap();
@@ -288,7 +370,7 @@ fn hammer(progress: &Fixture, scope: &Scope, thread: u32) {
 }
 
 #[test]
-fn concurrent_saves_lose_no_revision_and_keep_the_highest_page() {
+fn concurrent_saves_lose_no_revision_and_keep_the_last_page_of_a_thread() {
     let progress = progress();
     let ada = user(ADA);
     let scope = progress.as_user(&ada);
@@ -298,10 +380,8 @@ fn concurrent_saves_lose_no_revision_and_keep_the_highest_page() {
     });
     let row = progress.progress(&ada, &chapter(1)).unwrap().unwrap();
     assert_eq!(row.revision, u64::from(THREADS.saturating_mul(PER_THREAD)));
-    assert_eq!(
-        row.page,
-        THREADS.saturating_mul(PER_THREAD).saturating_sub(1)
-    );
+    // The save stored last is the last one of its thread.
+    assert_eq!(row.page % PER_THREAD, PER_THREAD.saturating_sub(1));
 }
 
 #[test]

@@ -15,12 +15,15 @@ pub struct Reached {
     pub book: BookId,
     /// The chapter.
     pub chapter: ChapterId,
-    /// How the chapter is delivered: a text chapter is completed on open.
+    /// How the chapter is delivered.
     pub content_type: ContentType,
     /// The number of pages, when the manifest has them (an image chapter).
     pub total_pages: Option<u32>,
-    /// The page index reached.
+    /// The page index the reader is on.
     pub page: u32,
+    /// The furthest page the reader was on since the save before, which the chapter is judged by:
+    /// pages that came while a save ran are not saved on their own, but they were reached.
+    pub furthest: u32,
 }
 
 /// Whether the chapter counts as read after a save. The rule (completed, or 80% of the pages)
@@ -31,6 +34,15 @@ pub enum ReadState {
     Unread,
     /// Read: the reader asks for the read mark, once per opened chapter.
     Read,
+}
+
+/// What the open of a chapter stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Opened {
+    /// The chapter had no row: its first page is stored.
+    First(ReadState),
+    /// The chapter had a row, which is as it was.
+    Again,
 }
 
 /// Why a report stored nothing.
@@ -48,7 +60,14 @@ pub enum ReportFailure {
 
 /// The reports of one opened chapter, all under the scope the session started in.
 pub trait ProgressWriter: Send + Sync + fmt::Debug {
-    /// Saves the page reached.
+    /// Saves the page the chapter was opened at, when it has no row yet.
+    ///
+    /// # Errors
+    ///
+    /// [`ReportFailure`] says why nothing was stored.
+    fn open(&self, reached: &Reached) -> Result<Opened, ReportFailure>;
+
+    /// Saves the page reached, also one below the stored one.
     ///
     /// # Errors
     ///
@@ -70,7 +89,7 @@ pub trait ProgressLog: Send + Sync + fmt::Debug {
     /// cancel of the scope stops them.
     fn begin(&self) -> Arc<dyn ProgressWriter>;
 
-    /// The page kept for `chapter` for the current user or guest: the highest page saved.
-    /// `None` when there is none or the store failed.
-    fn kept_page(&self, chapter: &ChapterId) -> Option<u32>;
+    /// The page `chapter` resumes at for the current user or guest: the one saved last, or 0
+    /// for a finished chapter (`BOOK-C15`). `None` when there is none or the store failed.
+    fn resume_page(&self, chapter: &ChapterId) -> Option<u32>;
 }

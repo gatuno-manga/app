@@ -2,15 +2,28 @@
 //!
 //! One [`Reporter`] per session. [`Reporter::visible`] only records the page and, when nothing
 //! is saving, starts a task that saves it off the screen's path: a report never waits on the
-//! store, and an idle session holds no task. The task saves the open first, then the pages as
-//! they come, coalesced: the pages that arrived while a save ran become one save of the highest,
-//! which is what `progress` would keep of them (the highest page wins). The read mark is asked
-//! for at most once per reporter, that is once per opened chapter (`READ-C25`); a change of
-//! chapter makes a new reporter and so resets the guard. Dropping the reporter does not stop a
-//! save that runs: the task saves what is pending before it ends, which is the final flush. A
-//! page that is not above the highest one already reported is not queued at all (`progress`
-//! keeps the highest, so it would store nothing): a backwards swipe and a repeated page cost no
-//! task and no write. A scope that `progress` cancelled (sign-out) stops the reports with
+//! store, and an idle session holds no task.
+//!
+//! What is saved (`READ-C23`): the page the chapter was opened at, only when it has no row; then
+//! each move of the reader, forward or back. Of the moves that came while a save ran, the last
+//! one is stored, with the furthest of them: a last page or an 80% that came and went counts,
+//! also when nothing is reported after it. A save that failed hands that on to the next one.
+//! Three pages are not a move: the one the reader is on already, so also the one
+//! the chapter was opened at; a page on the way to that one, before it was reached once; and a
+//! page past the end. A finished chapter is opened at page 0, so its last page stays until the
+//! reader has gone on to another one (`BOOK-C15`). Only an image chapter has pages: a text
+//! chapter gets its own with #942 and a document chapter with #759, and until then neither
+//! stores one.
+//!
+//! [`Reporter::finish`] is for the command that goes on to the next chapter (`READ-C29`): the
+//! last page, which completes the chapter, then the read mark. It replaces a page that waits,
+//! and a page that is reported until both are stored is not saved: it would take the place of
+//! the last page.
+//!
+//! The read mark is asked for at most once per reporter, that is once per opened chapter
+//! (`READ-C25`); a change of chapter makes a new reporter and so resets the guard. Dropping the
+//! reporter does not stop a save that runs: the task saves what is pending before it ends, which
+//! is the final flush. A scope that `progress` cancelled (sign-out) stops the reports with
 //! nothing stored; a scope that changed (a guest signed in) gets one new writer under the new
 //! scope and the reports go on, and a second change stops them.
 //!
@@ -25,7 +38,9 @@ use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 use tokio::task::JoinError;
 
-use crate::domain::{Loaded, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure};
+use crate::domain::{
+    Loaded, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure,
+};
 
 /// Whether the read mark was asked for in this session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +56,39 @@ enum Saving {
     Running,
     /// The scope ended: nothing is stored any more.
     Stopped,
+}
+
+/// What a task stores.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Job {
+    /// The page the chapter was opened at, if it has no row.
+    Open(u32),
+    /// The page the reader moved to.
+    Move(u32),
+    /// The end of the chapter: its last page, when it has pages, and the read mark.
+    Finish(Option<u32>),
+}
+
+/// A job with the furthest page it tells of, when it tells of one.
+#[derive(Debug, Clone, Copy)]
+struct Task {
+    job: Job,
+    furthest: Option<u32>,
+}
+
+/// Whether the page the chapter was opened at was reached.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Arrival {
+    /// The screen still scrolls to it: a page before it was not read.
+    Underway,
+    Arrived,
+}
+
+/// Whether the end of the chapter waits to be stored, which no page may undo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ending {
+    Not,
+    Waiting,
 }
 
 /// Whether the writer was already replaced after a change of scope.
@@ -62,10 +110,14 @@ struct Work {
 
 #[derive(Debug)]
 struct Queue {
-    /// The highest page reported and not saved yet.
-    pending: Option<u32>,
-    /// The highest page queued so far: a page not above it is not queued.
-    top: Option<u32>,
+    /// What is to be stored next: the newest report.
+    pending: Option<Job>,
+    /// The furthest page reported that no save told of yet.
+    furthest: Option<u32>,
+    /// The page the reader is on, as far as saves go: it again is not a move.
+    place: u32,
+    arrival: Arrival,
+    ending: Ending,
     saving: Saving,
     /// Answered when everything pending is saved.
     waiters: Vec<oneshot::Sender<()>>,
@@ -86,7 +138,10 @@ impl Queue {
     const fn new(work: Work) -> Self {
         Self {
             pending: None,
-            top: None,
+            furthest: None,
+            place: work.reached.page,
+            arrival: Arrival::Underway,
+            ending: Ending::Not,
             saving: Saving::Idle,
             waiters: Vec::new(),
             work: Some(work),
@@ -105,6 +160,7 @@ fn work_of(log: &Arc<dyn ProgressLog>, loaded: &Loaded, total: Option<u32>) -> W
             content_type: loaded.content_type,
             total_pages: total,
             page: loaded.start_page,
+            furthest: loaded.start_page,
         },
         marked: Marked::Not,
     }
@@ -117,11 +173,10 @@ pub struct Reporter {
 }
 
 impl Reporter {
-    /// Starts the reports of `loaded` on `runtime`: the open is saved at once by a task.
+    /// Starts the reports of `loaded` on `runtime`: the open of a chapter that has pages is
+    /// handed to a task at once.
     #[must_use]
     pub fn start(log: &Arc<dyn ProgressLog>, runtime: &Handle, loaded: &Loaded) -> Self {
-        // A document chapter has no page count and is neither completed nor marked read here:
-        // its progress (a PDF page, an EPUB location) is a follow-up (#759).
         let total = total_of(loaded);
         let inner = Arc::new(Inner {
             queue: Mutex::new(Queue::new(work_of(log, loaded, total))),
@@ -129,7 +184,9 @@ impl Reporter {
             last: total.map(|each| each.saturating_sub(1)),
             runtime: runtime.clone(),
         });
-        enqueue(&inner, loaded.start_page);
+        // A chapter with no page count has no page to open at: nothing is stored.
+        let open = total.map(|_| Job::Open(loaded.start_page));
+        start(&inner, |queue| begin_with(queue, open?));
         Self { inner }
     }
 
@@ -138,6 +195,14 @@ impl Reporter {
     pub fn visible(&self, page: u32) {
         let within = self.inner.last.is_none_or(|last| page <= last);
         record(&self.inner, within.then_some(page));
+    }
+
+    /// The reader goes on to the next chapter: this one is finished. It returns at once, with
+    /// the handle that waits until that is stored.
+    #[must_use]
+    pub fn finish(&self) -> Flusher {
+        start(&self.inner, |queue| end(queue, self.inner.last));
+        self.flusher()
     }
 
     /// The page the reader is on.
@@ -191,29 +256,49 @@ fn total_of(loaded: &Loaded) -> Option<u32> {
         .filter(|total| *total > 0)
 }
 
-/// Makes `page`, when there is one, the current page and queues it.
+/// Makes `page`, when there is one, the current page and queues it when it is a move.
 fn record(inner: &Arc<Inner>, page: Option<u32>) {
     if let Some(reached) = page {
         inner.current.store(reached, Ordering::Release);
-        enqueue(inner, reached);
+        start(inner, |queue| step(queue, reached, inner.last));
     }
 }
 
-/// Records `page` as pending and starts the task that saves, unless one runs or the reports
-/// stopped.
-fn enqueue(inner: &Arc<Inner>, page: u32) {
-    let start = begin_with(&mut locked(&inner.queue), page);
-    if let Some(work) = start {
+/// The reader is on `page`. Only a chapter with a page count (`last`) has pages to save.
+fn step(queue: &mut Queue, page: u32, last: Option<u32>) -> Option<Work> {
+    let job = moved(queue, page).filter(|_| last.is_some())?;
+    queue.furthest = queue.furthest.max(Some(page));
+    begin_with(queue, job)
+}
+
+/// The save that `page` asks for; none when it is not a move of the reader.
+fn moved(queue: &mut Queue, page: u32) -> Option<Job> {
+    if queue.arrival == Arrival::Underway && page < queue.place {
+        return None;
+    }
+    queue.arrival = Arrival::Arrived;
+    let before = std::mem::replace(&mut queue.place, page);
+    (before != page && queue.ending == Ending::Not).then_some(Job::Move(page))
+}
+
+/// Changes the queue in one step and starts the task that saves with the work it gives.
+fn start(inner: &Arc<Inner>, change: impl FnOnce(&mut Queue) -> Option<Work>) {
+    let taken = change(&mut locked(&inner.queue));
+    if let Some(work) = taken {
         inner.runtime.spawn(drain(Arc::clone(inner), work));
     }
 }
 
-fn begin_with(queue: &mut Queue, page: u32) -> Option<Work> {
-    if queue.top.is_some_and(|top| page <= top) {
-        return None;
-    }
-    queue.top = Some(page);
-    queue.pending = Some(queue.pending.map_or(page, |had| had.max(page)));
+/// Starts the end of the chapter: until it is stored no page is saved.
+fn end(queue: &mut Queue, last: Option<u32>) -> Option<Work> {
+    queue.ending = Ending::Waiting;
+    begin_with(queue, Job::Finish(last))
+}
+
+/// The newest report replaces the one that waits: the newest save wins. It starts a task unless
+/// one runs or the reports stopped.
+fn begin_with(queue: &mut Queue, job: Job) -> Option<Work> {
+    queue.pending = Some(job);
     begin(queue)
 }
 
@@ -228,37 +313,42 @@ fn begin(queue: &mut Queue) -> Option<Work> {
 /// Saves what is pending until nothing is left, then answers the waiters and goes idle.
 async fn drain(inner: Arc<Inner>, first: Work) {
     let mut claimed = claim(&inner, first);
-    while let Claim::Save(page, work) = claimed {
-        claimed = after_save(&inner, work, page).await;
+    while let Claim::Save(task, work) = claimed {
+        claimed = after_save(&inner, work, task).await;
     }
 }
 
 /// What a task does next.
 enum Claim {
-    /// Save this page with this work.
-    Save(u32, Work),
+    /// Store this with this work.
+    Save(Task, Work),
     /// Nothing is left: the work went back and the queue is idle (or stopped).
     Done,
 }
 
-/// Takes the pending page, or, when there is none, hands the work back and goes idle in the
+/// Takes what is pending, or, when there is none, hands the work back and goes idle in the
 /// same step, so a page reported meanwhile finds the queue idle and starts a task of its own.
 fn claim(inner: &Inner, work: Work) -> Claim {
     claim_from(&mut locked(&inner.queue), work)
 }
 
 fn claim_from(queue: &mut Queue, work: Work) -> Claim {
-    if let Some(page) = queue.pending.take() {
-        return Claim::Save(page, work);
+    if let Some(job) = queue.pending.take() {
+        let furthest = queue.furthest.take();
+        return Claim::Save(Task { job, furthest }, work);
     }
     retire(queue, work, Saving::Idle);
     Claim::Done
 }
 
-/// Saves one page; the next claim follows, unless the scope ended.
-async fn after_save(inner: &Inner, mut work: Work, page: u32) -> Claim {
-    match report(&mut work, page).await {
+/// Stores one report; the next claim follows, unless the scope ended.
+async fn after_save(inner: &Inner, mut work: Work, task: Task) -> Claim {
+    match report(&mut work, task).await {
         Flow::Proceed => claim(inner, work),
+        Flow::Missed => {
+            hand_on(&mut locked(&inner.queue), task);
+            claim(inner, work)
+        }
         Flow::Stop(_) | Flow::Rescope => {
             retire(&mut locked(&inner.queue), work, Saving::Stopped);
             Claim::Done
@@ -266,11 +356,22 @@ async fn after_save(inner: &Inner, mut work: Work, page: u32) -> Claim {
     }
 }
 
+/// The store failed: what the reader reached is told by the next save.
+fn hand_on(queue: &mut Queue, task: Task) {
+    let missed = match task.job {
+        Job::Open(_) => None,
+        Job::Move(page) => Some(page),
+        Job::Finish(last) => last,
+    };
+    queue.furthest = queue.furthest.max(task.furthest).max(missed);
+}
+
 /// Ends a task: the work goes back, the queue is `saving`, and the waiters are told.
 fn retire(queue: &mut Queue, work: Work, saving: Saving) {
     queue.saving = saving;
     queue.work = Some(work);
     queue.pending = None;
+    queue.ending = Ending::Not;
     for done in std::mem::take(&mut queue.waiters) {
         done.send(()).ok();
     }
@@ -279,24 +380,25 @@ fn retire(queue: &mut Queue, work: Work, saving: Saving) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Flow {
     Proceed,
+    /// The store failed; a later save may succeed.
+    Missed,
     /// The scope ended; the text is the reason, for the log.
     Stop(&'static str),
     /// The scope changed: the writer is out of date.
     Rescope,
 }
 
-/// Saves `page` and, when the chapter now counts as read and the mark was not asked for yet,
+/// Stores `job` and, when the chapter now counts as read and the mark was not asked for yet,
 /// asks for it. The store is read and written off the async threads. After a change of scope
 /// the writer is replaced once and the save is tried again.
-async fn report(work: &mut Work, page: u32) -> Flow {
-    work.reached.page = page;
-    let first = attempt(work).await;
-    let flow = replaced(work, first).await;
+async fn report(work: &mut Work, task: Task) -> Flow {
+    let first = attempt(work, task).await;
+    let flow = replaced(work, (first, task)).await;
     stopped(work, flow)
 }
 
 /// The outcome after the one new writer a change of scope gets.
-async fn replaced(work: &mut Work, flow: Flow) -> Flow {
+async fn replaced(work: &mut Work, (flow, task): (Flow, Task)) -> Flow {
     if flow != Flow::Rescope {
         return flow;
     }
@@ -306,7 +408,7 @@ async fn replaced(work: &mut Work, flow: Flow) -> Flow {
     work.scope = WriterScope::Replaced;
     work.marked = Marked::Not;
     work.writer = work.log.begin();
-    match attempt(work).await {
+    match attempt(work, task).await {
         Flow::Rescope => Flow::Stop("the scope changed again"),
         other => other,
     }
@@ -327,9 +429,16 @@ fn log_stop(chapter: &ChapterId, reason: &str) {
     );
 }
 
-async fn attempt(work: &mut Work) -> Flow {
-    let (writer, reached, marked) = (Arc::clone(&work.writer), work.reached.clone(), work.marked);
-    let outcome = tokio::task::spawn_blocking(move || persist(&*writer, &reached, marked)).await;
+async fn attempt(work: &mut Work, Task { job, furthest }: Task) -> Flow {
+    let (writer, marked) = (Arc::clone(&work.writer), work.marked);
+    let page = page_of(job).unwrap_or(work.reached.page);
+    let reached = Reached {
+        page,
+        furthest: furthest.unwrap_or(page).max(page),
+        ..work.reached.clone()
+    };
+    let store = move || persist(&*writer, &reached, (job, marked));
+    let outcome = tokio::task::spawn_blocking(store).await;
     let (flow, now) = joined(work, outcome);
     work.marked = now.unwrap_or(work.marked);
     flow
@@ -353,8 +462,41 @@ fn log_join(chapter: &ChapterId, error: &JoinError) {
     );
 }
 
-fn persist(writer: &dyn ProgressWriter, reached: &Reached, marked: Marked) -> (Flow, Marked) {
-    match writer.save(reached) {
+/// The page that `job` stores; none for the end of a chapter that has no pages.
+const fn page_of(job: Job) -> Option<u32> {
+    match job {
+        Job::Open(page) | Job::Move(page) => Some(page),
+        Job::Finish(last) => last,
+    }
+}
+
+/// Stores the page of `job` and says whether the chapter is read now.
+fn stored(
+    writer: &dyn ProgressWriter,
+    reached: &Reached,
+    job: Job,
+) -> Result<ReadState, ReportFailure> {
+    match job {
+        Job::Open(_) => writer.open(reached).map(read_by_opening),
+        Job::Move(_) | Job::Finish(Some(_)) => writer.save(reached),
+        Job::Finish(None) => Ok(ReadState::Read),
+    }
+}
+
+/// Opening a chapter that has a row stores nothing, also no read mark.
+const fn read_by_opening(opened: Opened) -> ReadState {
+    match opened {
+        Opened::First(read) => read,
+        Opened::Again => ReadState::Unread,
+    }
+}
+
+fn persist(
+    writer: &dyn ProgressWriter,
+    reached: &Reached,
+    (job, marked): (Job, Marked),
+) -> (Flow, Marked) {
+    match stored(writer, reached, job) {
         Ok(ReadState::Read) if marked == Marked::Not => mark(writer, reached),
         Ok(_) => (Flow::Proceed, marked),
         Err(failure) => (after(failure, reached), marked),
@@ -384,7 +526,7 @@ fn unsaved(reached: &Reached, detail: &str) -> Flow {
         error = detail,
         "the progress of the chapter was not saved"
     );
-    Flow::Proceed
+    Flow::Missed
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

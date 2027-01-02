@@ -13,9 +13,11 @@
 //! sign-out sequence calls it after the generation is bumped. A scope read after a new sign-in
 //! is another scope, so it is not stopped by the cancel of the first.
 //!
-//! The local save rules (`READ-C23`, `READ-C24`, `SYNC-C6`): progress is saved on open and on
-//! every page change; the highest page wins and completed never goes back to reading; a text
-//! chapter is completed on open and the last page of an image chapter completes it. The read
+//! The local save rules (`READ-C23`, `READ-C24`, `SYNC-C6`): the newest save wins as a whole, so
+//! going back lowers the page; only completed is never taken back. Opening a chapter stores its
+//! first page when there is no row ([`Progress::open`]) and nothing otherwise. The last page
+//! completes a chapter. One function says that a chapter is finished, for its reopening at the
+//! top and for the action that goes on to the next ([`ChapterProgress::is_finished`]). The read
 //! rule (`READ-C25`) is [`counts_as_read`], in integers: completed, or `(page + 1) * 5 >=
 //! total * 4`. The once-per-opened-session guard is the reader's. Read marks are rows of their
 //! own with a revision, one per (user, chapter), and a guest's mark stays under the guest key and

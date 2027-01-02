@@ -25,7 +25,7 @@ pub struct Start {
     /// The chapter.
     pub chapter: ChapterId,
     /// The page it opens at. `None` when the destination gave none: the page kept in `progress`
-    /// for the chapter then, or 0 when there is none.
+    /// for the chapter then, or 0 when there is none or the chapter is finished (`BOOK-C15`).
     pub page: Option<u32>,
 }
 
@@ -183,10 +183,23 @@ impl Screen {
     }
 
     /// The "page visible" command: `page` is on screen. It reports the page to `progress` for
-    /// the session of the open chapter and returns at once, before anything is stored. It does
-    /// nothing while no chapter is open and after the close.
+    /// the session of the open chapter and returns at once, before anything is stored. A lower
+    /// page is saved like a higher one; the page the chapter was opened at, and a page on the
+    /// way to it, is not a move and is not saved. It does nothing while no chapter is open and
+    /// after the close.
     pub fn page_visible(&self, page: u32) {
         when_open(&self.shared, |current| visible(current, page));
+    }
+
+    /// The "chapter finished" command (`READ-C29`), for the way to the next chapter: stores the
+    /// last page, which completes the chapter, and then the read mark, and returns when both are
+    /// stored (or the store refused them, which is logged). So the screen leaves the chapter
+    /// after it. A chapter without pages gets the read mark alone. A page that becomes visible
+    /// before the return is not saved; once the reader moves on in this chapter again, it is.
+    /// It does nothing while no chapter is open and after the close.
+    pub async fn mark_finished(&self) {
+        let flusher = finished(&self.shared);
+        waited(flusher).await;
     }
 
     /// The page the reader is on: the one the object opened at (the kept page when the
@@ -319,6 +332,15 @@ fn when_open(shared: &Shared, act: impl FnOnce(&mut Current)) {
 
 fn visible(current: &Current, page: u32) {
     current.reporter.iter().for_each(|each| each.visible(page));
+}
+
+/// Starts the end of the open chapter, in one step with the handle that waits for it.
+fn finished(shared: &Shared) -> Option<Flusher> {
+    let current = locked(&shared.current);
+    let reporter = current.reporter.as_ref();
+    let flusher = reporter.map(Reporter::finish);
+    drop(current);
+    flusher
 }
 
 async fn waited(flusher: Option<Flusher>) {
@@ -456,7 +478,7 @@ async fn opening_page(ports: &Ports, start: &Start) -> u32 {
 
 async fn kept(ports: &Ports, chapter: &ChapterId) -> u32 {
     let (log, chapter) = (Arc::clone(&ports.progress), chapter.clone());
-    let found = tokio::task::spawn_blocking(move || log.kept_page(&chapter)).await;
+    let found = tokio::task::spawn_blocking(move || log.resume_page(&chapter)).await;
     found.ok().flatten().unwrap_or(0)
 }
 

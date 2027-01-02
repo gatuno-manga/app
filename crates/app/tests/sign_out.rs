@@ -736,6 +736,7 @@ fn late_save() -> Result<Save, Box<dyn Error>> {
             total_pages: Some(10),
         },
         page: 1,
+        furthest: 1,
     })
 }
 

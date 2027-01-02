@@ -907,7 +907,7 @@ pub struct BookDetailsChapter {
     pub openable: BookDetailsOpenable,
     /// The read state.
     pub reading: BookDetailsReading,
-    /// The page to open it at: the saved one, else 0.
+    /// The page to open it at: the saved one, or 0 for a finished chapter and for one with none.
     pub open_at: u32,
     /// The state of its download.
     pub download: BookDetailsDownload,

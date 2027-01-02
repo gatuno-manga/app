@@ -50,7 +50,14 @@ fn saved(number: u32, page: u32) -> ChapterProgress {
         kind: ChapterKind::Image,
         total_pages: Some(10),
     };
-    ChapterProgress::after(None, &Save { target, page })
+    ChapterProgress::after(
+        None,
+        &Save {
+            target,
+            page,
+            furthest: page,
+        },
+    )
 }
 
 fn page(chapters: &[Chapter]) -> ChapterPage {
@@ -282,6 +289,54 @@ fn a_book_with_no_chapter_offers_nothing_until_it_is_asked_again() {
     case.gives(Primary::Unavailable, Ask::Nothing);
     case.learned.refresh();
     case.gives(Primary::Unavailable, Ask::First);
+}
+
+/// Chapter 4, completed and then left at `page`.
+fn read_again(page: u32) -> ChapterProgress {
+    let save = Save {
+        target: Target {
+            book: book(),
+            chapter: named(4),
+            kind: ChapterKind::Image,
+            total_pages: Some(10),
+        },
+        page,
+        furthest: page,
+    };
+    ChapterProgress::after(Some(&saved(4, 9)), &save)
+}
+
+#[test]
+fn a_completed_chapter_that_is_read_again_is_continued_until_it_is_finished_again() {
+    let case = |row| Case {
+        last: Some(row),
+        ..Case::default()
+    };
+    let resume = Primary::Continue {
+        chapter: named(4),
+        page: 3,
+    };
+    case(read_again(3)).gives(resume, Ask::Chapter(named(4)));
+    case(read_again(9))
+        .told(&before(chapter(4, 4.0, "en"), Some(5)))
+        .told(&chapter(5, 5.0, "en"))
+        .gives(go_on(5), Ask::Nothing);
+}
+
+#[test]
+fn a_completed_chapter_with_no_known_total_is_finished() {
+    let row = ChapterProgress {
+        page: 0,
+        total_pages: None,
+        ..saved(1, 9)
+    };
+    let case = Case {
+        last: Some(row),
+        ..Case::default()
+    };
+    case.told(&before(chapter(1, 1.0, "en"), Some(2)))
+        .told(&chapter(2, 2.0, "en"))
+        .gives(go_on(2), Ask::Nothing);
 }
 
 #[test]
