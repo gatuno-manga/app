@@ -25,6 +25,7 @@ import com.gatuno.features.bookdetails.BookDetailsActions
 import com.gatuno.features.bookdetails.BookDetailsCommand
 import com.gatuno.features.bookdetails.ChaptersBody
 import com.gatuno.features.bookdetails.ChaptersFooter
+import com.gatuno.features.bookdetails.DownloadsShown
 import com.gatuno.features.bookdetails.R
 import com.gatuno.features.bookdetails.chaptersBodyOf
 import com.gatuno.features.bookdetails.components.atoms.ChaptersTab
@@ -33,9 +34,11 @@ import com.gatuno.features.bookdetails.components.molecules.ChapterRow
 import com.gatuno.features.bookdetails.components.molecules.ChapterRowMinHeight
 import com.gatuno.features.bookdetails.components.molecules.ChapterRowShape
 import com.gatuno.features.bookdetails.components.molecules.NoChapters
+import com.gatuno.features.bookdetails.components.molecules.RowDownload
 import com.gatuno.features.bookdetails.components.molecules.SpokenLanguage
 import com.gatuno.features.bookdetails.line
 import com.gatuno.features.bookdetails.reader
+import com.gatuno.features.bookdetails.rememberDownload
 import com.gatuno.designsystem.R as DesignR
 
 /** Enough to fill the page, so that the controls stay where they were tapped while the order changes. */
@@ -46,18 +49,22 @@ private const val SKELETONS = 14
 internal class ChaptersContent(
     val details: BookDetailsContent?,
     val spoken: SpokenLanguage,
+    val downloads: DownloadsShown,
 )
 
 @Composable
-internal fun rememberChapters(details: BookDetailsContent?): ChaptersContent =
-    remember(details) {
+internal fun rememberChapters(
+    details: BookDetailsContent?,
+    downloads: DownloadsShown,
+): ChaptersContent =
+    remember(details, downloads) {
         val several =
             details
                 ?.chapters
                 .orEmpty()
                 .distinctBy { it.languageCode }
                 .size > 1
-        ChaptersContent(details, if (several) SpokenLanguage.Said else SpokenLanguage.Left)
+        ChaptersContent(details, if (several) SpokenLanguage.Said else SpokenLanguage.Left, downloads)
     }
 
 /**
@@ -79,7 +86,7 @@ internal fun LazyListScope.chapterList(
     when (body) {
         is ChaptersBody.Listed ->
             items(chapters.details?.chapters.orEmpty(), key = { it.chapterId.value }, contentType = { "chapter" }) {
-                Chapter(it, chapters.spoken, actions, RowGap)
+                Chapter(it, chapters, actions, RowGap)
             }
         ChaptersBody.Loading ->
             items(SKELETONS, contentType = { "skeleton" }) {
@@ -109,13 +116,16 @@ private fun ChapterSkeleton(
 @Composable
 private fun Chapter(
     chapter: BookDetailsChapter,
-    spoken: SpokenLanguage,
+    chapters: ChaptersContent,
     actions: BookDetailsActions,
     modifier: Modifier = Modifier,
 ) {
     val line = remember(chapter) { chapter.line() }
     val reader = remember(chapter) { chapter.reader() }
-    ChapterRow(line, spoken, onOpen = { actions.open(reader) }, modifier)
+    val now = rememberDownload(chapters.downloads, chapter.chapterId)
+    val download =
+        remember(now, actions) { RowDownload(now::value) { actions.tap(chapter.chapterId, it) } }
+    ChapterRow(line, chapters.spoken, onOpen = { actions.open(reader) }, download, modifier)
 }
 
 /** What follows the last chapter, or stands where there is none. */

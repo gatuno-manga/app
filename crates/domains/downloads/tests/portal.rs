@@ -59,10 +59,10 @@ impl What {
             Self::Pdf => "pdf",
             Self::Epub => "epub",
         };
-        body["data"]["pages"] = serde_json::json!([]);
-        body["data"]["contentType"] = "document".into();
-        body["data"]["documentPath"] = url.into();
-        body["data"]["documentFormat"] = format.into();
+        body["pages"] = serde_json::json!([]);
+        body["contentType"] = "document".into();
+        body["documentPath"] = url.into();
+        body["documentFormat"] = format.into();
         body
     }
 }

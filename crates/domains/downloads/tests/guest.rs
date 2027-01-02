@@ -27,10 +27,10 @@ use serde_json::{Value, json};
 use common::{AKIRA, Pins, book, chapter, store};
 
 fn book_body() -> Value {
-    json!({"data": {"id": AKIRA, "title": "Akira", "description": null, "cover": null,
+    json!({"id": AKIRA, "title": "Akira", "description": null, "cover": null,
         "coverMetadata": null, "type": "manga", "publication": 1988, "totalChapters": 3,
         "createdAt": "2024-05-06T07:08:09.000Z", "updatedAt": "2025-06-07T08:09:10.000Z",
-        "authors": [], "tags": [], "sensitiveContent": []}, "meta": null, "links": null})
+        "authors": [], "tags": [], "sensitiveContent": []})
 }
 
 fn item(number: u32) -> Value {

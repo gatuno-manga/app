@@ -9,6 +9,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.gatuno.core.ffi.AutomaticDownload
+import com.gatuno.core.ffi.BookDetailsAction
 import com.gatuno.core.ffi.BookDetailsBook
 import com.gatuno.core.ffi.BookDetailsBookType
 import com.gatuno.core.ffi.BookDetailsChapter
@@ -27,6 +28,7 @@ import com.gatuno.core.ffi.BookDetailsPrimary
 import com.gatuno.core.ffi.BookDetailsReading
 import com.gatuno.core.ffi.BookDetailsSource
 import com.gatuno.core.ffi.BookDetailsState
+import com.gatuno.core.ffi.BookDetailsTap
 import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
@@ -70,7 +72,7 @@ internal fun chapter(
     reading = reading,
     openAt = openAt.toUInt(),
     download = BookDetailsDownload.NotDownloaded,
-    tap = null,
+    tap = BookDetailsTap.Ask(BookDetailsAction.DOWNLOAD),
     pick = BookDetailsPick.UNPICKED,
 )
 
@@ -88,7 +90,23 @@ internal val Book =
         chapterCount = 120u,
     )
 
-private val NoDownloads =
+/** [this] with a download in [state], and the tap the core gives it. */
+internal fun BookDetailsChapter.with(
+    state: BookDetailsDownload,
+    size: ULong = 34_200_000uL,
+) = copy(
+    download = state,
+    tap =
+        when (state) {
+            BookDetailsDownload.NotDownloaded -> BookDetailsTap.Ask(BookDetailsAction.DOWNLOAD)
+            BookDetailsDownload.Paused -> BookDetailsTap.Ask(BookDetailsAction.RESUME)
+            is BookDetailsDownload.Failed -> BookDetailsTap.FailedOptions(state.reason)
+            BookDetailsDownload.Done -> BookDetailsTap.DoneOptions(size)
+            else -> BookDetailsTap.Ask(BookDetailsAction.PAUSE)
+        },
+)
+
+internal val NoDownloads =
     BookDetailsDownloads(
         strip = null,
         selection = null,

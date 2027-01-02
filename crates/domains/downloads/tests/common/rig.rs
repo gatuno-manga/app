@@ -437,9 +437,9 @@ pub fn images(number: u32, book: &BookId, pages: &[(String, Option<u64>)]) -> Va
                    "metadata": {"width": 800, "height": 1200, "sizeBytes": size}})
         })
         .collect();
-    json!({"data": {"id": ident.as_str(), "bookId": book.as_str(), "title": "c", "index": number,
+    json!({"id": ident.as_str(), "bookId": book.as_str(), "title": "c", "index": format!("{number}.00000"),
         "languageCode": "pt-BR", "contentType": "image", "scrapingStatus": "ready",
-        "pages": listed}, "meta": null, "links": null})
+        "pages": listed})
 }
 
 /// Mounts the manifest of a chapter.

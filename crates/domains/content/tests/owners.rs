@@ -48,10 +48,6 @@ const EVERY_READ: [&str; 10] = [
     "stored_manifest",
 ];
 
-fn enveloped(data: &Value) -> Value {
-    json!({"data": data, "meta": null, "links": null})
-}
-
 /// The chapter list of the book: `BookChaptersCursorPageDto` with one item.
 fn chapter_list(title: &str) -> Value {
     let item = json!({"id": CHAPTER, "title": title, "index": 1, "languageCode": "pt-BR",
@@ -67,15 +63,15 @@ async fn serving(title: &str) -> HttpMock {
     let chapter = json!({"id": CHAPTER, "bookId": AKIRA, "title": title, "index": 1,
                          "languageCode": "pt-BR", "contentType": "text", "content": title,
                          "contentFormat": "markdown", "scrapingStatus": "ready"});
-    let names = enveloped(&json!([{"id": common::ACTION, "name": title}]));
+    let names = json!([{"id": common::ACTION, "name": title}]);
     for (route, body) in [
         (
             "/books".to_owned(),
             page_json(std::slice::from_ref(&book), 1),
         ),
-        (format!("/books/{AKIRA}"), enveloped(&book)),
+        (format!("/books/{AKIRA}"), book),
         (format!("/books/{AKIRA}/chapters"), chapter_list(title)),
-        (format!("/chapters/{CHAPTER}"), enveloped(&chapter)),
+        (format!("/chapters/{CHAPTER}"), chapter),
         ("/tags".to_owned(), names.clone()),
         ("/authors".to_owned(), names),
     ] {
@@ -372,7 +368,7 @@ async fn load_copy(run: &Run, copy: &Copy) {
                          "scrapingStatus": "ready", "pages": pages});
     serve(&api, get("/books"), taken(&page_json(&books, total))).await;
     let route = format!("/chapters/{CHAPTER}");
-    serve(&api, get(&route), taken(&enveloped(&chapter))).await;
+    serve(&api, get(&route), taken(&chapter)).await;
     let content = run.content(&api.uri());
     let listed = content.books(&ListQuery::default()).await;
     listed.expect("books");
@@ -525,12 +521,7 @@ async fn scraping_again() -> HttpMock {
     let book = common::fixture(AKIRA, "Akira", ("manga", 1988, &[]));
     let mut list = chapter_list("Akira");
     list["data"][0]["scrapingStatus"] = json!("process");
-    serve(
-        &api,
-        get(&format!("/books/{AKIRA}")),
-        taken(&enveloped(&book)),
-    )
-    .await;
+    serve(&api, get(&format!("/books/{AKIRA}")), taken(&book)).await;
     serve(&api, get(&format!("/books/{AKIRA}/chapters")), taken(&list)).await;
     api
 }

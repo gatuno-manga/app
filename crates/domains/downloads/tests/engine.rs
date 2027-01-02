@@ -154,7 +154,7 @@ fn a_chapter_with_no_content_yet_fails_as_not_found() {
     on_runtime(async {
         let api = HttpMock::start().await;
         let mut body = images(1, &book(AKIRA), &[]);
-        body["data"]["scrapingStatus"] = "process".into();
+        body["scrapingStatus"] = "process".into();
         mount(&api, 1, &body).await;
         let rig = rig(Setup::on(&api.uri()));
         assert_eq!(ends(&rig).await, State::Failed(Failure::NotFound));
@@ -167,7 +167,7 @@ fn a_chapter_the_server_scrapes_again_is_downloaded_with_the_pages_it_still_has(
         let (api, raw) = fixture().await;
         raw.serve("/1-1.webp", vec![raw::whole(b"page-1")]);
         let mut body = images(1, &book(AKIRA), &[(raw.url("/1-1.webp"), None)]);
-        body["data"]["scrapingStatus"] = "process".into();
+        body["scrapingStatus"] = "process".into();
         mount(&api, 1, &body).await;
         let rig = rig(Setup::on(&api.uri()));
         assert_eq!(ends(&rig).await, State::Done);
@@ -180,8 +180,8 @@ fn a_text_chapter_has_no_file_and_is_done() {
     on_runtime(async {
         let api = HttpMock::start().await;
         let mut body = images(1, &book(AKIRA), &[]);
-        body["data"]["contentType"] = "text".into();
-        body["data"]["content"] = "# Hi".into();
+        body["contentType"] = "text".into();
+        body["content"] = "# Hi".into();
         mount(&api, 1, &body).await;
         let rig = rig(Setup::on(&api.uri()));
         assert_eq!(ends(&rig).await, State::Done);
@@ -195,9 +195,9 @@ fn a_document_chapter_is_saved_as_one_file() {
         let (api, raw) = fixture().await;
         raw.serve("/book.epub", vec![raw::whole(b"PK\x03\x04-bytes")]);
         let mut body = images(1, &book(AKIRA), &[]);
-        body["data"]["contentType"] = "document".into();
-        body["data"]["documentPath"] = raw.url("/book.epub").into();
-        body["data"]["documentFormat"] = "epub".into();
+        body["contentType"] = "document".into();
+        body["documentPath"] = raw.url("/book.epub").into();
+        body["documentFormat"] = "epub".into();
         mount(&api, 1, &body).await;
         let rig = rig(Setup::on(&api.uri()));
         assert_eq!(ends(&rig).await, State::Done);
@@ -667,7 +667,7 @@ fn assert_held_by_the_connection(rig: &Rig) {
 /// A chapter of text: done with no file.
 async fn mount_text_chapter(api: &HttpMock, number: u32) {
     let mut body = images(number, &book(AKIRA), &[]);
-    body["data"]["contentType"] = "text".into();
-    body["data"]["content"] = "# Hi".into();
+    body["contentType"] = "text".into();
+    body["content"] = "# Hi".into();
     mount(api, number, &body).await;
 }

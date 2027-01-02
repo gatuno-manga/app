@@ -39,11 +39,15 @@ internal fun readActionOf(details: BookDetailsContent?): ReadAction =
             if (details.paging == BookDetailsPaging.Loading) ReadAction.Pending else ReadAction.None
     }
 
-/** The state of the book details object, and the button that goes with it. */
+/**
+ * The state of the book details object, and the button that goes with it. What the downloads change is in
+ * [downloads] and not in [state], which stays the same object meanwhile.
+ */
 @Immutable
 data class ShownDetails internal constructor(
     val state: BookDetailsState,
     internal val read: ReadAction,
+    internal val downloads: BookDownloads,
 )
 
 /**
@@ -54,5 +58,5 @@ data class ShownDetails internal constructor(
 internal fun ShownDetails?.then(next: BookDetailsState): ShownDetails {
     val told = readActionOf((next as? BookDetailsState.Loaded)?.content)
     val kept = this?.read?.takeIf { told == ReadAction.Pending && next is BookDetailsState.Loaded }
-    return ShownDetails(next, kept ?: told)
+    return ShownDetails(next.withoutDownloads(this?.state), kept ?: told, next.downloads())
 }
