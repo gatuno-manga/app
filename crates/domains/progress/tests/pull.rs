@@ -13,6 +13,7 @@ pub mod world;
 use std::time::Duration;
 
 use common::{ADA, book, chapter, chapter_ref, image, user};
+use gatuno_content::ChapterKind;
 use gatuno_core::ErrorCode;
 use gatuno_progress::{
     Completion, PullAnswer, PullError, PulledRow, RowState, Stamp, SyncState, UserKey, WriteError,
@@ -225,7 +226,8 @@ async fn zero_keeps_total() {
     assert_eq!((kept.page, kept.total_pages), (9, Some(10)));
     // The api completed nothing; the pages of the loaded chapter decide the reopening.
     assert_eq!(kept.completion, Completion::Reading);
-    assert_eq!((kept.resume_page_in(10), kept.resume_page_in(12)), (0, 9));
+    let image = |pages| kept.resume_page_in(ChapterKind::Image, pages);
+    assert_eq!((image(10), image(12)), (0, 9));
 }
 
 scenario!(

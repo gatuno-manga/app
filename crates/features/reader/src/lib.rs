@@ -45,12 +45,20 @@
 //! The session reports what is read to `progress` under the scope that `progress` hands out
 //! when the chapter opens: the page it opened at, when it has no row yet, and every move of the
 //! reader, also back ([`Screen::page_visible`]). Reports are coalesced (the last of the pages
-//! queued behind a save) and saved off the screen's path; a text and a document chapter have no
-//! pages to report yet (#942, #759). [`Screen::mark_finished`] finishes the chapter for the way
+//! queued behind a save) and saved off the screen's path; a document chapter has no pages to
+//! report yet (#759). [`Screen::mark_finished`] finishes the chapter for the way
 //! to the next one. The read mark is asked for at most once per opened
 //! chapter and a new session resets that guard. The last reports are saved when the
 //! session ends. A guest reports like a signed-in user and keeps everything on the device. The
 //! page the screen resumes at is the object's own: [`Screen::current_page`].
+//!
+//! # The position of a text chapter (#942)
+//!
+//! A text chapter has pages of 300 words, counted over its raw text exactly as the website
+//! counts them ([`domain::count_words`]). The screen reports the [`domain::Place`] at its top
+//! and at its bottom ([`Screen::text_visible`]), and [`domain::TextPosition`] says which page
+//! that is, from the words of the blocks; [`domain::TextBody::start`] is the place a chapter
+//! opens at. It counts as read at 80% of the read part and as completed at its end.
 //!
 //! Other features never depend on this crate; `gatuno-ffi` wires it.
 
