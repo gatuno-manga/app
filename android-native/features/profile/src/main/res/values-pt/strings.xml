@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="profile_user_me_title">Meu Perfil</string>
+    <string name="profile_user_me_title">Meu perfil</string>
     <string name="profile_user_me_back">Voltar</string>
-    <string name="profile_user_me_sensitive_content">Conteúdo Sensível</string>
+    <string name="profile_user_me_sensitive_content">Conteúdo sensível</string>
     <string name="profile_user_me_sensitive_content_desc">Mostrar livros com conteúdo sensível</string>
     <string name="profile_user_image_edit_avatar">Alterar foto de perfil</string>
     <string name="profile_user_image_edit_banner">Alterar imagem do banner</string>

@@ -14,7 +14,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.BookDetailsPrimary
+import com.gatuno.core.ffi.BookDetailsRemoval
+import com.gatuno.core.ffi.BookDetailsSelection
 import com.gatuno.testing.assertWhole
+import com.gatuno.testing.layoutOf
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -79,5 +82,35 @@ class BookDetailsLayoutTest {
         listOf("Red Blade", "Kenji Sato, Aya Mori").forEach { rule.assertWhole(it) }
         list().performScrollToNode(hasText("Chapter 2 - Part 2"))
         rule.assertWhole("Chapter 2 - Part 2")
+    }
+
+    @Test
+    @Config(qualifiers = "pt-w320dp-h640dp")
+    fun `at font scale 2 the actions of a selection keep their words whole in Portuguese`() {
+        RuntimeEnvironment.setFontScale(2f)
+        val every = BookDetailsSelection(4u, 1u, 1u, 1u, 1u, BookDetailsRemoval(1u, 10uL))
+        val picked = details(listOf(chapter(1))).copy(downloads = NoDownloads.copy(selection = every))
+        BookDetailsFixture(loaded(picked)).show(rule)
+
+        // Not `assertWhole`: a centred label is laid out at the full width, so its line ends past its box.
+        listOf(
+            R.string.book_details_books_selection_download,
+            R.string.book_details_books_selection_pause,
+            R.string.book_details_books_selection_resume,
+            R.string.book_details_books_selection_retry,
+            R.string.book_details_books_selection_delete,
+        ).forEach {
+            val label = text(it)
+            val layout = rule.layoutOf(label)
+            repeat(layout.lineCount) { line ->
+                val wide = layout.getLineRight(line) - layout.getLineLeft(line)
+                assertTrue("$label is cut: $wide in ${layout.size}", wide <= layout.size.width + 1)
+                val end = layout.getLineEnd(line)
+                assertTrue("$label has a broken word at $end", end == label.length || label[end - 1].isWhitespace())
+            }
+            rule.onNodeWithText(label).assertIsDisplayed()
+            val box = rule.onNodeWithText(label).getUnclippedBoundsInRoot()
+            assertTrue("$label is off the screen: $box", box.left >= 0.dp && box.right <= 320.dp)
+        }
     }
 }

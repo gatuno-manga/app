@@ -2,8 +2,8 @@
 <resources>
     <string name="error_title">Something went wrong</string>
     <string name="error_message">An unexpected error occurred.</string>
-    <string name="error_retry">Retry</string>
-    <string name="error_back">Go Back</string>
+    <string name="error_retry">Try again</string>
+    <string name="error_back">Go back</string>
 
     <string name="error_code_offline">You are offline and nothing is saved on this device for this.</string>
     <string name="error_code_transient">Something went wrong. Please try again.</string>
@@ -11,7 +11,7 @@
     <string name="error_code_no_access">Your account does not have access to this. If you are not signed in, signing in may help.</string>
     <string name="error_code_session_ended">Your session ended. Please sign in again.</string>
     <string name="error_code_validation">The server did not accept this. Check what you entered.</string>
-    <string name="error_code_too_many_requests">Too many requests. Wait a moment and try again.</string>
+    <string name="error_code_too_many_requests">Too many attempts. Wait a moment and try again.</string>
     <string name="error_code_server_error">The server had a problem. Please try again later.</string>
     <string name="error_code_not_found">This could not be found.</string>
     <string name="error_code_changing_server">The app is switching to another server. Please wait.</string>

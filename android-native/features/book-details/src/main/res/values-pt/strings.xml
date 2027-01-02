@@ -68,7 +68,7 @@
     <string name="book_details_books_selection_delete">Excluir</string>
     <string name="book_details_books_selection_pause">Pausar</string>
     <string name="book_details_books_selection_resume">Retomar</string>
-    <string name="book_details_books_selection_retry">Tentar</string>
+    <string name="book_details_books_selection_retry">Tentar novamente</string>
     <string name="book_details_books_options_title">Opções do livro</string>
     <string name="book_details_books_options_downloads">Downloads</string>
     <string name="book_details_books_download_all">Baixar todos os capítulos</string>

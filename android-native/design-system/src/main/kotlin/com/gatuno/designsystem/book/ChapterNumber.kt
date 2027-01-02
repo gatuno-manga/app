@@ -15,3 +15,7 @@ fun chapterNumberText(number: Double): String {
     // A string of the app and not the locale of the phone: it follows the language the texts are in.
     return number.toString().replace(".", stringResource(R.string.book_chapter_decimal_separator))
 }
+
+/** [chapterNumberText] for a number that arrives as text; a text that is not a number stays as it is. */
+@Composable
+fun chapterNumberText(number: String): String = number.toDoubleOrNull()?.let { chapterNumberText(it) } ?: number

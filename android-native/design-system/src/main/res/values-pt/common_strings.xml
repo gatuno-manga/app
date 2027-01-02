@@ -7,7 +7,7 @@
     <string name="book_type_other">Outro</string>
     <string name="book_type_unknown">Desconhecido</string>
     <string name="books_no_chapters_found">Nenhum capítulo encontrado</string>
-    <string name="settings_api_url_label">URL Base da API</string>
+    <string name="settings_api_url_label">URL base da API</string>
     <string name="settings_api_url_hint">http://sua-api.com/api</string>
     <string name="welcome_connect">Conectar</string>
     <string name="common_logout">Sair</string>

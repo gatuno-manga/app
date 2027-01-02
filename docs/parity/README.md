@@ -19,6 +19,23 @@ implementer.
 
 Every file here was written from the `v0.4.1` tag, not from `main`.
 
+## Texts that differ from v0.4.1 on purpose
+
+The owner approved one word for one thing on 2027-01-02 (#1004; the list is in
+[figma.md](../figma.md), "Brand"). Where v0.4.1 used another word, the native app
+differs on purpose, and no row is failed for it. A row that says "Retry" names the
+control, whose label is **Try again** / **Tentar novamente**.
+
+| Rule | v0.4.1 | Native app | Rows of |
+| --- | --- | --- | --- |
+| Try again | Retry; Tentar (selection bar) | Try again; Tentar novamente | every error view, `DOWN-C4` |
+| Entrar | Faça Login para Solicitar (Sign In to Request) | Entrar para pedir (Sign in to request) | Home |
+| Pedido, pedir | Solicitar livro; Solicitado em; Solicite a adição | Pedir livro; Pedido em; Peça a adição | Settings, Book requests, Home |
+| aparelho | neste dispositivo (logs) | neste aparelho | Settings |
+| Excluir | apagado, limpa, Trocar e apagar (server change) | excluídos, Trocar e excluir; English "will be deleted" | Settings |
+| Capital on the first word only | Sign In, Sign Up, Sign Out, Go Back, My Profile, Latest Updates, Next Chapter, Book Requests, Sensitive Content, Confirm Password, the sort and year filter names, the certificate titles, API Base URL, and their Portuguese forms | Sign in, Sign up, Sign out, Go back and so on | every feature |
+| Decimal separator | a chapter "10.5" in both languages | "10,5" in Portuguese | Books, Reading |
+
 ## Features
 
 | Feature | Checklist | Row prefix |
