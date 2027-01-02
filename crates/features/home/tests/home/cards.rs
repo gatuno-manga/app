@@ -140,7 +140,8 @@ fn an_answer_for_the_one_before_is_dropped_before_the_screen_hears_of_the_change
         assert!(!controls.marks.reads().is_empty(), "a read is held");
 
         now.set(user_key(BOB));
-        controls.marks.hold.add_permits(1000);
+        // Only the held read ends: a later one, for the new user, must not cover what it wrote.
+        controls.marks.hold.add_permits(1);
         quiet().await;
 
         assert!(screen.state().readings.is_empty());

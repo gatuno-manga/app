@@ -169,6 +169,7 @@ pub struct HomeBook {
     /// How many chapters the book has.
     pub total_chapters: Option<u32>,
     /// What the card says of the reading; `None` for a book with no progress (`HOME-C21`).
+    #[uniffi(default = None)]
     pub reading: Option<CardReading>,
 }
 

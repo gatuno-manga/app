@@ -40,6 +40,7 @@ import androidx.core.graphics.Insets
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type.navigationBars
 import com.gatuno.core.ffi.BrowseSort
+import com.gatuno.core.ffi.CardReading
 import com.gatuno.core.ffi.Connection
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
@@ -156,6 +157,35 @@ class HomeScreenTest {
         val expected = listOf(31, 21, 11).map { Destination.BookDetails(bookId(it)) }
         assertEquals(expected, fixture.navigator.opened)
     }
+
+    @Test
+    fun `a card of each row says how far the reader is, and changes with the state`() {
+        val at = CardReading.Chapter(number = 2.0, total = 3u)
+        val fixture =
+            HomeFixture(
+                ready().copy(
+                    continueReading = shown(book(1).copy(reading = at)),
+                    latestUpdates = shown(book(2).copy(reading = CardReading.Finished), sort = UPDATED),
+                    recentlyAdded = shown(book(3).copy(reading = at.copy(total = null)), sort = ADDED),
+                ),
+            )
+        fixture.show(rule)
+
+        scrollTo(hasContentDescription(spoken(1, "Chapter 2 of 3"))).assertExists()
+        scrollTo(hasContentDescription(spoken(2, "Completed"))).assertExists()
+        scrollTo(hasContentDescription(spoken(3, "Chapter 2"))).assertExists()
+
+        fixture.screen.script.state =
+            ready().copy(continueReading = shown(book(1).copy(reading = at.copy(number = 3.0))))
+        rule.waitForIdle()
+
+        scrollTo(hasContentDescription(spoken(1, "Chapter 3 of 3"))).assertExists()
+    }
+
+    private fun spoken(
+        number: Int,
+        reading: String,
+    ) = "Book $number, ${text(DesignR.string.book_type_manga)}, $reading"
 
     @Test
     fun `View all opens the books list in the order of its section and is named after it`() {

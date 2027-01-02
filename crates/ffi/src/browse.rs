@@ -217,6 +217,7 @@ pub struct BrowseBook {
     /// How many chapters the book has, when the server gave it.
     pub total_chapters: Option<u32>,
     /// What the card says of the reading; `None` for a book with no progress (`BOOK-C24`).
+    #[uniffi(default = None)]
     pub reading: Option<CardReading>,
 }
 
