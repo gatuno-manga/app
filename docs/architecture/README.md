@@ -1858,6 +1858,15 @@ the favorites, the collections and the comments too.
     sent once more on the new stamp. In every other case the server's row is
     stored and the local one is gone; so an old queued save gives way to what
     another device saved later.
+  - A push says `completed` only when the row is: `false` would take back an
+    end another device reached. An accepted row takes the end the server has.
+  - Only a live row of the server can be the app's own save, so that a delete
+    stands. A move made after a delete this device had not heard of is removed
+    with the row, also when the push before it was the one that was lost.
+  - The push of an opening (a first page with no base) is not remembered: every
+    device writes that same row. When its answer is lost and the reader moves on
+    before the next one, the conflict takes the server's row, and that reading
+    goes back to the first page.
   - A row that has no base is never sent again on the stamp of a conflict: it
     is a chapter opened before the first pull, and its page 0 would replace the
     real position.
@@ -1891,11 +1900,15 @@ gatuno-manga/api#256 the answer gives a refused id a `reason`:
 `chapter_not_found`, `chapter_forbidden` and `invalid` drop the mark. A mark
 refused with `temporary_failure`, with no reason or with an unknown one is kept
 and sent with the next run, and so is every mark of a batch refused with a 4xx
-other than 401, 408 and 429. After 5 refusals it stays on the device and is not
-sent until the chapter is marked again. Up to api v2.7.0 the batch route
+other than 401, 403, 408 and 429; a 403 says the account lacks the permission,
+so it ends the run and counts against no mark. After 5 refusals a mark stays on
+the device and is not sent until the chapter is marked again. A mark, or a
+batch, that the server fails on with a 5xx does not stop the others and is sent
+after them from then on. Up to api v2.7.0 the batch route
 answers 404, because the single-chapter route takes "batch" for an id: that
 says nothing of any mark, costs no refusal, and the run sends each mark on
-`POST /chapters/:id/read` instead.
+`POST /chapters/:id/read` instead, 400 ms apart to stay under the limits of the
+api, at most 50 in a run.
 
 The chapter list of a book says `read` per chapter to a signed-in user, and
 `content` keeps it with the chapter row (#950). A chapter shows as read when its

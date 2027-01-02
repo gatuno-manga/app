@@ -8,8 +8,9 @@ use std::sync::Arc;
 use gatuno_content::{ChapterKind, Content};
 use gatuno_core::{ChapterId, ErrorCode, UserId};
 use gatuno_progress::{
-    BatchAnswer, ChapterProgress, ChapterRef, HttpSync, MarkOutcome, Progress, PullAnswer,
-    PushAnswer, Save, Scope, SyncError, SyncFuture, SyncServer, SyncState, Target, UserKey,
+    BatchAnswer, ChapterProgress, ChapterRef, Completion, HttpSync, MarkOutcome, Progress,
+    PullAnswer, PushAnswer, Save, Scope, SyncError, SyncFuture, SyncServer, SyncState, Target,
+    UserKey,
 };
 use gatuno_store::Migrations;
 use gatuno_testkit::in_memory_store;
@@ -163,6 +164,24 @@ async fn two_devices_conflict(app: &App, (one, other): (&Progress, &Progress)) {
     assert_eq!(kept(app, one, &read), Some((5, SyncState::Synced)));
 }
 
+/// The second device finishes the chapter, and the first, reading it, moves back: its push is
+/// sent again over the new stamp and takes back no end.
+async fn an_end_is_not_taken_back(app: &App, (one, other): (&Progress, &Progress)) {
+    let read = chapter(5);
+    save(one, read.clone(), 1);
+    synced(app, one).await;
+    let _reader = one.follow(&one.scope(), &read);
+    synced(app, one).await;
+    synced(app, other).await;
+    save(other, read.clone(), 9);
+    synced(app, other).await;
+    save(one, read.clone(), 7);
+    synced(app, one).await;
+    let row = one.progress(&signed(app), &read).expect("store");
+    let row = row.map(|row| (row.page, row.completion, row.sync));
+    assert_eq!(row, Some((7, Completion::Completed, SyncState::Synced)));
+}
+
 /// A push whose answer is lost, then a newer save: the conflict is with the app's own row.
 async fn own_save(app: &App, device: &Progress) {
     let read = chapter(3);
@@ -221,6 +240,7 @@ fn a_push_is_settled_row_by_row_and_the_marks_follow() {
         let app = signed_in().await;
         let (one, other) = (another_device(app), another_device(app));
         two_devices_conflict(app, (&one, &other)).await;
+        an_end_is_not_taken_back(app, (&one, &other)).await;
         own_save(app, &one).await;
         deleted_row(app, &one).await;
         unknown_chapters(app, &one).await;

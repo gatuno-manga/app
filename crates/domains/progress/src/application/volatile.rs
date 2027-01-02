@@ -18,6 +18,13 @@ fn refusal_of(user: &UserKey, sent: &Sent) -> ((UserKey, ChapterId), u64) {
     ((user.clone(), sent.row.chapter.clone()), sent.row.revision)
 }
 
+/// Sleeps until `next`, and asks nothing of the runtime when there is nothing to wait for.
+async fn wait_until(next: Option<Instant>) {
+    if let Some(next) = next {
+        tokio::time::sleep_until(next).await;
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Volatile {
     pub(super) openings: Arc<Openings>,
@@ -77,7 +84,7 @@ impl Volatile {
     pub(super) async fn pace(&self, gap: Duration) {
         let last = *self.single();
         let next = last.and_then(|last| last.checked_add(gap));
-        tokio::time::sleep_until(next.unwrap_or_else(Instant::now)).await;
+        wait_until(next.filter(|next| *next > Instant::now())).await;
         *self.single() = Some(Instant::now());
     }
 }
