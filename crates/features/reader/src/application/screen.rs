@@ -550,6 +550,7 @@ fn adopt(shared: &Arc<Shared>, current: &mut Current, session: Session) -> State
         links: session.links().clone(),
         refresh,
         source: session.watch_source(),
+        next: loaded.names.next.clone(),
     };
     let sink = Arc::clone(shared);
     let generation = current.generation;
@@ -582,10 +583,13 @@ fn refreshed(state: &mut State, update: &Update) -> bool {
 
 /// Puts the update in the chapter; whether it changed anything.
 fn moved(loaded: &mut Loaded, update: &Update) -> bool {
-    let changed = loaded.source != update.source || loaded.neighbours != update.neighbours;
+    let changed = loaded.source != update.source
+        || loaded.neighbours != update.neighbours
+        || loaded.names.next != update.next;
     if changed {
         loaded.source = update.source;
         loaded.neighbours.clone_from(&update.neighbours);
+        loaded.names.next.clone_from(&update.next);
     }
     changed
 }

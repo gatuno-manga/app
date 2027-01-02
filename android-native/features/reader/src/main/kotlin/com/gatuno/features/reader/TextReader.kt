@@ -68,7 +68,7 @@ internal data class TextSession(
  * The text reader (`READ-C14`): the chapter title and the document of [chapter] in a column,
  * drawn with the reader [values] and the palette of their theme. It draws nothing until the values
  * are known, so that no place is taken from a text drawn with other ones. [footer] is drawn after
- * the last block: the credits (`READ-C32`), which are no part of the text and do not move its end.
+ * the last block: the [EndPanel] (`READ-C32`), which is no part of the text and does not move its end.
  */
 @Composable
 internal fun TextReader(
@@ -76,7 +76,7 @@ internal fun TextReader(
     values: ReadingValues?,
     session: TextSession,
     modifier: Modifier = Modifier,
-    footer: (@Composable () -> Unit)? = creditsOf(chapter),
+    footer: (@Composable () -> Unit)? = session.events.end,
 ) {
     val body = chapter.body as? ReaderBody.Text ?: return
     if (values == null) return
@@ -159,6 +159,7 @@ private fun Pieces(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    EndArrival(view.list, { view.list.isScrollInProgress }, drawing.session.events.onEnd)
     LazyColumn(
         Modifier.fillMaxSize().testTag(TEXT_TAG),
         view.list,
@@ -170,7 +171,7 @@ private fun Pieces(
             val slot = images.slot(index, piece.content) { scope.launch { drawing.session.pages.undecodable(it) } }
             Line(drawing.look) { TextPiece(piece, drawing.look, PieceEvents({ openLink(context, it) }, slot)) }
         }
-        drawing.footer?.let { item { Line(drawing.look, it) } }
+        drawing.footer?.let { item(END_KEY) { Line(drawing.look, it) } }
     }
 }
 

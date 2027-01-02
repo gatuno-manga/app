@@ -2,14 +2,16 @@
 
 use std::time::Duration;
 
-use gatuno_core::ChapterId;
+use gatuno_content::{ChapterQuery, Order};
+use gatuno_core::{BookId, ChapterId};
 use gatuno_reader::application::Screen;
-use gatuno_reader::domain::{Loaded, Neighbour, Source, State as Shown};
+use gatuno_reader::domain::{ChapterName, Loaded, Neighbour, Source, State as Shown};
+use gatuno_testkit::wiremock::ResponseTemplate;
 use serde_json::{Value, json};
 
 use super::common::{
-    Rig, chapter, download, image_chapter, mount, mount_images, rig, run, serve_once, settled,
-    unreachable,
+    AKIRA, Rig, chapter, download, image_chapter, mount, mount_images, rig, run, serve, serve_once,
+    settled, unreachable,
 };
 use gatuno_http::Reachability;
 
@@ -123,6 +125,80 @@ fn a_downloaded_chapter_opened_offline_keeps_the_links_it_was_stored_with() {
         let opened = loaded_of(settled(&screen).await);
         assert_eq!(opened.neighbours.previous, not_downloaded(1));
         assert_eq!(opened.neighbours.next, not_downloaded(3));
+    });
+}
+
+/// A chapter of the saved list; the third has no title.
+fn listed(number: u32) -> Value {
+    let title = (number != 3).then(|| format!("Saved {number}"));
+    json!({
+        "id": chapter(number).as_str(),
+        "title": title,
+        "index": number.saturating_add(10),
+        "languageCode": "pt-BR",
+        "contentType": "image",
+        "scrapingStatus": "ready",
+    })
+}
+
+/// The chapter list of the book as the book page saves it, after a first open saved the book.
+async fn save_chapter_list(rig: &Rig) {
+    let chapters: Vec<_> = (1..=4).map(listed).collect();
+    let list = json!({"data": chapters, "nextCursor": null, "hasNextPage": false});
+    let route = format!("/books/{AKIRA}/chapters");
+    serve(
+        &rig.api,
+        &route,
+        ResponseTemplate::new(200).set_body_json(list),
+    )
+    .await;
+    let query = ChapterQuery {
+        book: BookId::new(AKIRA).expect("id"),
+        cursor: None,
+        limit: 200,
+        order: Order::Asc,
+        language_code: None,
+    };
+    rig.content.chapters(&query).await.expect("the list");
+}
+
+fn named(number: u32, title: Option<&str>) -> ChapterName {
+    ChapterName {
+        chapter_id: chapter(number),
+        title: title.map(str::to_owned),
+        number: number.saturating_add(10).to_string(),
+    }
+}
+
+#[test]
+fn the_next_chapter_is_named_from_the_saved_list_and_only_from_it() {
+    run(async {
+        let rig = rig().await;
+        mount_linked(&rig, 1, (None, Some(2))).await;
+        mount_linked(&rig, 2, (Some(1), Some(3))).await;
+        let before = rig.reader.open(chapter(1), None);
+        assert_eq!(until_loaded(&before, |_| true).await.names.next, None);
+        save_chapter_list(&rig).await;
+        let first = rig.reader.open(chapter(1), None);
+        let opened = until_loaded(&first, |_| true).await;
+        assert_eq!(opened.names.next, Some(named(2, Some("Saved 2"))));
+        let second = rig.reader.open(chapter(2), None);
+        let opened = until_loaded(&second, |_| true).await;
+        assert_eq!(opened.names.next, Some(named(3, None)));
+    });
+}
+
+#[test]
+fn the_name_follows_the_links_the_server_gives_a_downloaded_chapter() {
+    run(async {
+        let rig = rig().await;
+        serve_once(&rig, 2, &linked(2, Some(1), Some(3))).await;
+        download(&rig, 2, 2).await;
+        save_chapter_list(&rig).await;
+        mount_linked(&rig, 2, (Some(1), Some(4))).await;
+        let screen = rig.reader.open(chapter(2), None);
+        let refreshed = until_loaded(&screen, |each| each.neighbours.next == available(4)).await;
+        assert_eq!(refreshed.names.next, Some(named(4, Some("Saved 4"))));
     });
 }
 

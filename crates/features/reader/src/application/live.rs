@@ -11,8 +11,8 @@ use std::future::pending;
 use gatuno_core::{Ask, ChapterId};
 use tokio::sync::watch;
 
-use crate::application::session::{Ports, neighbours_of};
-use crate::domain::{Held, Links, Neighbours, Reach, Source, Watcher};
+use crate::application::session::{Ports, named, neighbours_of};
+use crate::domain::{ChapterName, Held, Links, Neighbours, Reach, Source, Watcher};
 
 /// Whether the links of the chapter are to be read from the server.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -30,6 +30,8 @@ pub(super) struct Update {
     pub(super) source: Source,
     /// The neighbours now.
     pub(super) neighbours: Neighbours,
+    /// The saved names of the next one.
+    pub(super) next: Option<ChapterName>,
 }
 
 /// What the task is built from.
@@ -45,6 +47,8 @@ pub(super) struct Live {
     pub(super) refresh: Refresh,
     /// The source of its pages, as the session moves it.
     pub(super) source: watch::Receiver<Source>,
+    /// The saved names of the next chapter it opened with.
+    pub(super) next: Option<ChapterName>,
 }
 
 /// What woke the task.
@@ -94,6 +98,7 @@ async fn read_links(ports: &Ports, chapter: &ChapterId) -> Option<Links> {
 impl Keeper {
     async fn step(&mut self, publish: &(impl Fn(Update) + Sync)) -> Wake {
         self.refresh_links().await;
+        self.rename().await;
         self.rewatch();
         publish(self.update());
         self.wake().await
@@ -104,6 +109,7 @@ impl Keeper {
         Update {
             source: *live.source.borrow(),
             neighbours: neighbours_of(&live.ports, &live.links),
+            next: live.next.clone(),
         }
     }
 
@@ -120,6 +126,13 @@ impl Keeper {
             .map_or(self.live.refresh, |_| Refresh::NotWanted);
         self.live.links = fresh.unwrap_or_else(|| std::mem::take(&mut self.live.links));
         self.live.refresh = refresh;
+    }
+
+    /// Reads the names again when the links name another next chapter than the one named.
+    async fn rename(&mut self) {
+        let live = &mut self.live;
+        let link = live.links.next.as_ref();
+        live.next = name_of(&live.ports, live.next.take(), link).await;
     }
 
     /// Watches the downloads of the two neighbours the links name now.
@@ -143,6 +156,18 @@ impl Keeper {
             _ => self.live.refresh,
         };
         woke
+    }
+}
+
+/// `known` when it names the chapter of `link`, else what is saved of that one.
+async fn name_of(
+    ports: &Ports,
+    known: Option<ChapterName>,
+    link: Option<&ChapterId>,
+) -> Option<ChapterName> {
+    match known {
+        Some(each) if Some(&each.chapter_id) == link => Some(each),
+        _ => named(ports, link.cloned()).await,
     }
 }
 

@@ -5,9 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -22,7 +20,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.gatuno.core.ffi.ReaderPlace
@@ -67,6 +64,7 @@ class CreditsTest {
         vararg groups: ReaderScanGroup,
         startPage: Int = 17,
     ) {
+        harness.framed = true
         harness.chapter = harness.chapterOf(19, startPage).copy(scanGroups = groups.toList())
         harness.show()
     }
@@ -83,12 +81,13 @@ class CreditsTest {
     private fun panels() = rule.onAllNodesWithTag(CREDITS_TAG)
 
     @Test
-    fun a_chapter_with_no_group_has_no_panel_and_no_room_under_its_last_page() {
+    fun a_chapter_with_no_group_has_no_credits_in_its_panel() {
         opened()
         end()
 
         panels().assertCountEquals(0)
-        assertEquals(800f, harness.boundsOf(18).bottom.value, 0f)
+        rule.onNodeWithTag(END_TAG).assertExists()
+        rule.onNodeWithText(stringRes(R.string.reader_credits_title)).assertDoesNotExist()
     }
 
     @Test
@@ -102,7 +101,7 @@ class CreditsTest {
         rule
             .onNodeWithContentDescription(heading(1))
             .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-        val panel = rule.onNodeWithTag(CREDITS_TAG).getBoundsInRoot()
+        val panel = rule.onNodeWithTag(END_TAG).getBoundsInRoot()
         assertEquals(harness.boundsOf(18).bottom.value, panel.top.value, 0f)
     }
 
@@ -146,20 +145,17 @@ class CreditsTest {
 
     @Test
     fun at_the_panel_the_last_page_is_the_one_reported_and_the_panel_is_no_page() {
-        harness.framed = true
         opened(LINKED, PLAIN)
         end()
 
         assertEquals(18, harness.reported.last())
-        val show = stringRes(R.string.reader_reading_show_controls)
-        rule
-            .onNode(SemanticsMatcher(show) { it.config.getOrNull(SemanticsActions.OnClick)?.label == show })
-            .performSemanticsAction(SemanticsActions.OnClick)
+        // The bars came back at the end, and count the pages alone.
         rule.onNodeWithText(application.getString(R.string.reader_reading_page_progress, 19, 19, 100)).assertExists()
     }
 
     @Test
     fun a_short_last_page_is_current_once_its_own_end_is_on_the_screen() {
+        harness.framed = true
         harness.chapter =
             harness.chapterOf(19, startPage = 16).let { chapter ->
                 val short = chapter.pages.last().copy(height = 100u)
@@ -206,7 +202,7 @@ class CreditsTest {
         }
         harness.settle()
 
-        linked().assertIsDisplayed()
+        rule.onNodeWithText(stringRes(R.string.reader_end_back)).assertIsDisplayed()
     }
 
     @Test
@@ -214,6 +210,7 @@ class CreditsTest {
         val restoration =
             androidx.compose.ui.test.junit4
                 .StateRestorationTester(rule)
+        harness.framed = true
         harness.chapter = harness.chapterOf(19, startPage = 17).copy(scanGroups = listOf(LINKED))
         restoration.setContent { harness.Content() }
         harness.settle()

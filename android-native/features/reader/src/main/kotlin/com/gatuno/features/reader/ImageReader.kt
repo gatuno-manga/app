@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,7 +83,7 @@ internal fun ImageReader(
         val zooming = remember(pages.zoom) { Zooming(scope, pages.zoom) { current } }
         val panned = width > screen
         ZoomSurface(Gestures(state, zooming, events.onTap), panned) {
-            Pages(ListContent(chapter, column, state, pages), panned)
+            Pages(ListContent(chapter, column, state, pages, events.end), panned)
         }
     }
 }
@@ -125,6 +126,7 @@ private fun Follow(
             if (speed != 0f) launch { state.list.scroll { with(state.fling) { performFling(speed) } } }
         }
     }
+    EndArrival(state.list, { state.list.isScrollInProgress || state.panning() }, events.onEnd)
     DisposableEffect(loader) { onDispose { loader.want(emptyList()) } }
 }
 
@@ -161,6 +163,7 @@ private fun ZoomSurface(
             val y = -current.list.dispatchRawDelta(-delta.y)
             Offset(current.sideways.pan(current.column?.width ?: 0, delta.x), y)
         }
+    SideEffect { current.panning = { both.isScrollInProgress } }
     Box(
         Modifier
             .fillMaxSize()
@@ -178,6 +181,7 @@ private data class ListContent(
     val column: PageColumn,
     val state: ImageReaderState,
     val pages: ImagePages,
+    val end: (@Composable () -> Unit)?,
 )
 
 @Composable
@@ -196,7 +200,7 @@ private fun Pages(
                 .then(if (panned) Modifier.scrollsBothWays(content.state) else Modifier),
     ) {
         pageItems(content)
-        creditsUnderPages(content.chapter) { content.state.tail = it }
+        endUnderPages(content.end) { content.state.tail = it }
     }
 }
 
