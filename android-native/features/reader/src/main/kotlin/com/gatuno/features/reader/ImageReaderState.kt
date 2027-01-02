@@ -66,13 +66,15 @@ internal class ImageReaderState(
     var version by mutableIntStateOf(0)
         private set
 
+    /** The height of the credits under the pages, as it was measured; 0 until it was. */
+    var tail by mutableIntStateOf(kept.tail)
+
     private var focal: Focal? = null
     private var seen: Int? = null
     private var movedUnseen = false
     private var moved = kept.moved
+    private var moveTold = false
 
-    /** Whether the user moved or zoomed the pages, as far as [observe] has looked. */
-    val userMoved: Boolean get() = moved
     private var reported = kept.reported
     private var start = kept.start
 
@@ -107,7 +109,7 @@ internal class ImageReaderState(
         measured = next
         columnWidth = view.base
         sideways.screen = view.screen
-        place(next, target)
+        list.place(next, target, fling)
         seen = target
         movedUnseen = movedUnseen || zoomed != null
         // Read and written here, in a composition, which the count must not start again.
@@ -141,28 +143,6 @@ internal class ImageReaderState(
         movedUnseen = false
     }
 
-    /**
-     * Asks the list for [target] only when it is not there by itself: asking stops a fling, and a
-     * list keeps its first item by its key.
-     */
-    private fun place(
-        next: PageColumn,
-        target: Int,
-    ) {
-        val (index, offset) = next.position(target)
-        val there =
-            Snapshot.withoutReadObservation {
-                val first = list.firstVisibleItemIndex
-                val same = next.parts.getOrNull(first)
-                val shown = list.layoutInfo.visibleItemsInfo.any { it.index == first && it.key == same?.key }
-                shown && same?.top?.plus(list.firstVisibleItemScrollOffset) == target
-            }
-        if (!there) {
-            fling.noteCut()
-            list.requestScrollToItem(index, offset)
-        }
-    }
-
     /** What is under [at], to be kept there through the zooms that follow. */
     fun hold(at: Offset): Held? =
         column?.let { Held(it.spotAt(scroll(it) + at.y.roundToInt()), sideways.across(at.x, it.width)) }
@@ -186,10 +166,19 @@ internal class ImageReaderState(
     /**
      * Looks at where the list is. Answers the page to report, when the user moved to another one,
      * or when the end of the chapter was on the screen as it opened: never for a change of size.
-     * [shownAll] says whether the pages on the screen have their files.
+     * [shownAll] says whether the pages on the screen have their files. [onFirstMove] is called
+     * once, when the user first moved or zoomed the pages, also by a scroll that stays on its page.
      */
-    fun observe(shownAll: (PageColumn, Int) -> Boolean): Int? {
+    fun observe(
+        onFirstMove: () -> Unit = {},
+        shownAll: (PageColumn, Int) -> Boolean,
+    ): Int? {
         val page = column?.let { pageNow(it, shownAll) }?.takeIf { it != reported }
+        // Said before the page, so that a scroll that stays on its page is told too.
+        if (moved && !moveTold) {
+            moveTold = true
+            onFirstMove()
+        }
         if (page != null) reported = page
         return page
     }
@@ -210,6 +199,20 @@ internal class ImageReaderState(
         }
     }
 
+    /**
+     * Puts the list at the start because the user asked for it. The page to report is the first one,
+     * whichever crosses the middle there, so nothing more is told until the user moves again.
+     */
+    fun toStart() {
+        focal = null
+        movedUnseen = false
+        moved = true
+        reported = 0
+        seen = 0
+        fling.takeCut()
+        list.requestScrollToItem(0)
+    }
+
     /** What to keep of it while the screen is not there. */
     fun keep(): Kept {
         val at = column ?: return kept
@@ -221,7 +224,31 @@ internal class ImageReaderState(
             atTop = scrolled == 0,
             spot = at.spotAt(scrolled + at.viewport / 2),
             panCentre = sideways.centre,
+            tail = tail,
         )
+    }
+}
+
+/**
+ * Asks the list for [target] only when it is not there by itself: asking stops a fling, and a list
+ * keeps its first item by its key.
+ */
+private fun LazyListState.place(
+    next: PageColumn,
+    target: Int,
+    fling: KeptFling,
+) {
+    val (index, offset) = next.position(target)
+    val there =
+        Snapshot.withoutReadObservation {
+            val first = firstVisibleItemIndex
+            val key = next.parts.getOrNull(first)?.key ?: CREDITS_KEY
+            val shown = layoutInfo.visibleItemsInfo.any { it.index == first && it.key == key }
+            shown && next.scrollOf(first, firstVisibleItemScrollOffset) == target
+        }
+    if (!there) {
+        fling.noteCut()
+        requestScrollToItem(index, offset)
     }
 }
 

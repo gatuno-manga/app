@@ -11,7 +11,7 @@
     <string name="authentication_auth_password_no_uppercase">A senha deve conter pelo menos uma letra maiúscula</string>
     <string name="authentication_auth_password_no_number">A senha deve conter pelo menos um número</string>
     <string name="authentication_auth_password_no_symbol">A senha deve conter pelo menos um símbolo</string>
-    <string name="authentication_auth_confirm_password_label">Confirmar Senha</string>
+    <string name="authentication_auth_confirm_password_label">Confirmar senha</string>
     <string name="authentication_auth_confirm_password_error">Por favor, confirme sua senha</string>
     <string name="authentication_auth_passwords_do_not_match">As senhas não coincidem</string>
     <string name="authentication_auth_sign_in_button">Entrar</string>
@@ -28,7 +28,7 @@
     <string name="authentication_form_error_offline">Não foi possível acessar o servidor. Verifique sua conexão.</string>
     <string name="authentication_form_error_no_answer">O servidor não respondeu. Tente novamente.</string>
     <string name="authentication_form_error_unexpected">O servidor enviou uma resposta que o app não entende. Verifique sua rede e o endereço do servidor e tente novamente.</string>
-    <string name="authentication_form_error_not_stored">Não foi possível salvar seu acesso neste dispositivo. Tente novamente.</string>
+    <string name="authentication_form_error_not_stored">Não foi possível salvar seu acesso neste aparelho. Tente novamente.</string>
     <string name="authentication_form_error_superseded">Este acesso foi substituído por outro. Tente novamente.</string>
     <string name="authentication_form_account_created">Sua conta foi criada. Entre para continuar.</string>
     <string name="authentication_form_account_created_failed">Sua conta foi criada, mas não foi possível entrar. %1$s</string>
@@ -59,7 +59,7 @@
     <string name="authentication_mfa_confirm_button">Confirmar</string>
     <string name="authentication_mfa_confirming">O servidor está conferindo seu código. Aguarde a resposta.</string>
     <string name="authentication_mfa_setup_in_doubt">O servidor não deu uma resposta válida, então a autenticação em dois fatores já pode estar ativada. Informe um novo código para receber seus códigos de backup.</string>
-    <string name="authentication_mfa_codes_not_seen">A autenticação em dois fatores foi ativada, mas os códigos de backup não chegaram a este dispositivo. Reconfigure para receber novos.</string>
+    <string name="authentication_mfa_codes_not_seen">A autenticação em dois fatores foi ativada, mas os códigos de backup não chegaram a este aparelho. Reconfigure para receber novos.</string>
     <string name="authentication_mfa_already_on">A autenticação em dois fatores foi ativada nesse meio-tempo, então nenhuma nova configuração foi iniciada. Reconfigure para trocar o autenticador.</string>
     <string name="authentication_mfa_backup_codes_title">Guarde seus códigos de backup</string>
     <string name="authentication_mfa_backup_codes_warning">Cada código funciona uma vez caso você perca o acesso ao autenticador. Eles não serão exibidos novamente.</string>

@@ -9,10 +9,10 @@
     <string name="reader_reading_page_progress">Page %1$d of %2$d · %3$d%%</string>
     <string name="reader_reading_bar_previous">Previous</string>
     <string name="reader_reading_bar_next">Next</string>
-    <string name="reader_reading_next_chapter">Next Chapter</string>
-    <string name="reader_reading_previous_chapter">Previous Chapter</string>
-    <string name="reader_reading_previous_chapter_not_downloaded">Previous Chapter (not downloaded)</string>
-    <string name="reader_reading_next_chapter_not_downloaded">Next Chapter (not downloaded)</string>
+    <string name="reader_reading_next_chapter">Next chapter</string>
+    <string name="reader_reading_previous_chapter">Previous chapter</string>
+    <string name="reader_reading_previous_chapter_not_downloaded">Previous chapter (not downloaded)</string>
+    <string name="reader_reading_next_chapter_not_downloaded">Next chapter (not downloaded)</string>
     <string name="reader_reading_still_offline">Still offline.</string>
     <string name="reader_reading_settings_title">Reading settings</string>
     <string name="reader_reading_settings_action">Settings</string>
@@ -23,4 +23,12 @@
     <string name="reader_reading_hide_controls">Hide controls</string>
     <string name="reader_reading_progress">Reading progress: %1$d%%</string>
     <string name="reader_load_page_failed">Page %1$d could not be loaded.</string>
+    <string name="reader_credits_title">Translation</string>
+    <plurals name="reader_credits_heading">
+        <item quantity="one">Translation: %1$d group</item>
+        <item quantity="other">Translation: %1$d groups</item>
+    </plurals>
+    <string name="reader_credits_link">%1$s, opens outside the app</string>
+    <string name="reader_reading_resumed">Picking up where you left off</string>
+    <string name="reader_reading_go_to_start">Go to the start</string>
 </resources>

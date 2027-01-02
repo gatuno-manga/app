@@ -8,7 +8,6 @@ use gatuno_downloads::{Request, Setting};
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, mpsc, watch};
 
-use crate::application::list::List;
 use crate::application::loading::{self, Job};
 use crate::application::shared::{Inner, Ports, Shared, Wanted, locked};
 use crate::application::{acting, joining, resolving};
@@ -178,7 +177,7 @@ impl Drop for Screen {
 
 /// Fetches the list again from the start.
 fn restart_list(shared: &Arc<Shared>, inner: &mut Inner, ask: Ask) {
-    inner.data.list = List::empty();
+    inner.data.drop_list();
     loading::launch(shared, inner, Job::Page(None, ask));
 }
 

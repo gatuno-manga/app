@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use gatuno_book_requests::domain as model;
 use gatuno_book_requests::{FormScreen, ListScreen};
-use gatuno_core::ErrorCode;
+use gatuno_core::{ErrorCode, LinkTarget};
 use gatuno_store::{MigrationSet, Migrations};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -272,6 +272,8 @@ pub struct BookRequestItem {
     pub title: String,
     /// Where the book can be found, as the user typed it: it may not be a URL an app opens.
     pub url: String,
+    /// The address as a link; `None` when it cannot be opened and shows as plain text.
+    pub link: Option<LinkTarget>,
     /// Why the user wants it.
     pub reason: Option<String>,
     /// What the admins did with it.
@@ -288,6 +290,7 @@ impl From<&model::BookRequest> for BookRequestItem {
             request_id: request.request_id.as_str().to_owned(),
             title: request.title.clone(),
             url: request.url.clone(),
+            link: request.link(),
             reason: request.reason.clone(),
             status: request.status.into(),
             rejection_message: request.rejection_message.clone(),
@@ -679,9 +682,9 @@ mod tests {
     use gatuno_core::ErrorCode;
 
     use super::{
-        BookRequestFailure, BookRequestFormStage, BookRequestFormState, BookRequestListState,
-        BookRequestLoad, BookRequestMore, BookRequestRefusal, BookRequestSource, BookRequestStatus,
-        BookRequestSubmitFailure,
+        BookRequestFailure, BookRequestFormStage, BookRequestFormState, BookRequestItem,
+        BookRequestListState, BookRequestLoad, BookRequestMore, BookRequestRefusal,
+        BookRequestSource, BookRequestStatus, BookRequestSubmitFailure,
     };
 
     fn request() -> model::BookRequest {
@@ -694,6 +697,23 @@ mod tests {
             rejection_message: Some("no source".to_owned()),
             created_at: Some(model::Moment::from_millis(7)),
         }
+    }
+
+    /// The address and the link that cross for a request at `url`.
+    fn crossed(url: &str) -> (String, Option<String>) {
+        let item = BookRequestItem::from(&model::BookRequest {
+            url: url.to_owned(),
+            ..request()
+        });
+        (item.url, item.link.map(|link| link.as_str().to_owned()))
+    }
+
+    #[test]
+    fn an_address_crosses_as_a_link_only_when_it_can_be_opened() {
+        let web = "https://books.example/akira";
+        assert_eq!(crossed(web), (web.to_owned(), Some(web.to_owned())));
+        let named = "https://ana@books.example/";
+        assert_eq!(crossed(named), (named.to_owned(), None));
     }
 
     #[test]

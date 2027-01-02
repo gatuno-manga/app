@@ -82,6 +82,7 @@ private fun actionsOf(
     onNext = viewModel::next,
     onPageVisible = viewModel::pageVisible,
     onScrolled = viewModel.scrolled,
+    opensWhereLeft = viewModel.opensWhereLeft,
 )
 
 /**

@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_lock_page_grace_needs_biometric">Permita o PIN do aparelho acima ou cadastre uma digital ou rosto nos ajustes do sistema.</string>
+    <string name="app_lock_page_choices_replaced">Algumas escolhas do bloqueio do app voltaram ao padrão. Confira em quanto tempo o app bloqueia e se o PIN, padrão ou senha do aparelho é permitido.</string>
 </resources>

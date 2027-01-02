@@ -1,7 +1,9 @@
 //! What the page shows, and that it follows its sources.
 
 use gatuno_app_lock::Page;
-use gatuno_app_lock::domain::{Change, DeviceCredential, Grace, PromptOpen, ScreenLock, State};
+use gatuno_app_lock::domain::{
+    Change, DeviceCredential, Grace, LockChoices, PromptOpen, ScreenLock, State,
+};
 use gatuno_device::{CanAuthenticate, PromptOutcome};
 use gatuno_testkit::PendingPrompt;
 
@@ -24,6 +26,7 @@ fn the_state_is_whole_at_the_first_read() {
             grace: Some(Grace::OneMinute),
             screen_lock: ScreenLock::Present,
             prompt: PromptOpen::NotShowing,
+            choices: LockChoices::Kept,
         };
         assert_eq!(rig.lock.open_page().state(), wanted);
     });

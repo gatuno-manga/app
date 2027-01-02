@@ -82,6 +82,19 @@ internal class ShellLockTest : ShellTest() {
         compose.onNodeWithText("dialog Home").assertIsDisplayed()
     }
 
+    /** The restart of #924 carries the saved state to a process that starts locked. */
+    @Test
+    fun saved_state_restored_into_a_locked_app_composes_no_screen() {
+        show()
+        openWindows()
+        compose.waitForIdle()
+
+        app.current = LOCKED
+        recreate()
+
+        assertOnlyTheCover()
+    }
+
     @Test
     fun a_locked_start_composes_no_screen_until_the_unlock() {
         app.current = LOCKED

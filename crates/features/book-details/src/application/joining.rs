@@ -190,6 +190,7 @@ fn decision(shared: &Shared, data: &Data, (reads, total): (&Reads, Option<u32>))
         learned: &data.learned,
         listed: &data.list.chapters,
         run: data.list.run(),
+        before: &data.before,
         cached: &cached,
     };
     let Decision { primary, mut ask } = decide(&evidence);

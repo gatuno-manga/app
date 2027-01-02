@@ -56,7 +56,7 @@ internal fun RequestsList(
     Column(modifier.fillMaxSize()) {
         RefreshFailed(content.state.load, actions.retry)
         RequestColumn(content.list, Modifier.weight(1f)) {
-            items(requests) { RequestCard(it, { actions.openUrl(it.url) }, CardWidth) }
+            items(requests) { RequestCard(it, actions.openUrl, CardWidth) }
             item { MoreRequests(content.state.load, actions.retry) }
         }
     }

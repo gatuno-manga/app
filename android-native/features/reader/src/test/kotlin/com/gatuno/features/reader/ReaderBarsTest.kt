@@ -198,6 +198,16 @@ class ReaderBarsTest {
     }
 
     @Test
+    @Config(qualifiers = "pt-w400dp-h800dp")
+    fun in_portuguese_the_number_of_a_chapter_with_no_title_has_a_comma() {
+        state = ReaderState.Loaded(between().copy(title = null, number = "10.5"))
+        show()
+        tap()
+
+        rule.onNodeWithText("Capítulo 10,5").assertIsDisplayed()
+    }
+
+    @Test
     fun the_line_and_the_pill_follow_the_page_the_content_says() {
         show()
         tap()

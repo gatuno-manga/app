@@ -1,5 +1,7 @@
 //! A book request and its id.
 
+use gatuno_core::LinkTarget;
+
 use crate::domain::{Draft, Moment};
 
 /// The id of a request. Only this crate uses it, so it is not one of the ids of `gatuno-core`.
@@ -53,6 +55,13 @@ pub struct BookRequest {
 }
 
 impl BookRequest {
+    /// The address as a link, `None` when it cannot be opened: it then shows as plain text. The
+    /// server keeps what it takes, which is more than [`LinkTarget`] does.
+    #[must_use]
+    pub fn link(&self) -> Option<LinkTarget> {
+        LinkTarget::new(&self.url).ok()
+    }
+
     /// The request the server just created from `draft`: it answers the id only, and a new
     /// request is pending.
     #[must_use]

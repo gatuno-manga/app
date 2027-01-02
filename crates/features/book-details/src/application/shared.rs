@@ -50,6 +50,8 @@ pub(super) struct Data {
     pub(super) book: Option<Shown>,
     pub(super) failure: Option<Failure>,
     pub(super) list: List,
+    /// The chapters of the last list without a gap that was put away.
+    pub(super) before: Arc<Vec<Chapter>>,
     pub(super) learned: Arc<Learned>,
     /// The lookups that failed, and why: not asked again until a Retry or a reconnection lets
     /// them, so that a server that fails is not asked at every change of the state.
@@ -76,6 +78,14 @@ impl Data {
     pub(super) fn rearm(&mut self) {
         self.round = self.round.saturating_add(1);
         self.missed.clear();
+    }
+
+    /// Puts the list away to load another one. What follows from its places stays known, so that
+    /// the primary action stands meanwhile.
+    pub(super) fn drop_list(&mut self) {
+        let dropped = std::mem::replace(&mut self.list, List::empty());
+        let whole = (dropped.run() == Run::Unbroken).then_some(dropped.chapters);
+        self.before = whole.unwrap_or_else(|| Arc::clone(&self.before));
     }
 
     /// The server answers again: what got no answer can be asked again, once, and nothing else.
@@ -161,6 +171,7 @@ impl Inner {
                 book: None,
                 failure: None,
                 list: List::empty(),
+                before: Arc::default(),
                 learned: Arc::default(),
                 missed: HashMap::new(),
                 round: 0,

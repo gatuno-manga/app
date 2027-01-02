@@ -85,25 +85,38 @@ internal data class PagePosition(
     }
 }
 
+/** Whether the bars show, and where they say the reader is. */
+internal data class Bars(
+    val visible: Boolean,
+    val position: PagePosition?,
+)
+
 /**
  * The bars over every reader (`READ-C9` to `READ-C11`). While not [visible] they are not composed,
  * so a screen reader does not find them (`READ-A6`). They draw plain state and call [actions].
+ * [notice] is over the bottom bar, or at the bottom of the screen while there is none, so that it
+ * covers no control of theirs.
  */
 @Composable
 internal fun ReaderOverlay(
-    visible: Boolean,
+    bars: Bars,
     chapter: ReaderChapter,
-    position: PagePosition?,
     actions: ReaderActions,
+    notice: @Composable () -> Unit = {},
 ) {
+    val (visible, position) = bars
     Box(Modifier.fillMaxSize()) {
         AnimatedVisibility(visible, Modifier.align(Alignment.TopCenter), fadeIn(), fadeOut()) {
             ReaderTopBar(chapter, position, actions.onBack)
         }
-        AnimatedVisibility(visible, Modifier.align(Alignment.BottomCenter), fadeIn(), fadeOut()) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (position != null && chapter.contentType == ReaderContentType.IMAGE) PagePill(position)
-                ReaderBottomBar(chapter, actions)
+        Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            val bottom = barInsets().only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+            Box(if (visible) Modifier else Modifier.windowInsetsPadding(bottom)) { notice() }
+            AnimatedVisibility(visible, enter = fadeIn(), exit = fadeOut()) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    if (position != null && chapter.contentType == ReaderContentType.IMAGE) PagePill(position)
+                    ReaderBottomBar(chapter, actions)
+                }
             }
         }
     }

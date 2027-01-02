@@ -378,6 +378,48 @@ async fn offline_descending_run() {
 }
 
 #[test]
+fn the_next_chapter_stays_while_the_other_order_loads_without_it() {
+    play(turned_run(Reply::Hangs));
+}
+
+#[test]
+fn the_next_chapter_stays_when_the_other_order_cannot_look_it_up() {
+    play(turned_run(Reply::Offline));
+}
+
+async fn turned_run(lookup: Reply) {
+    let stage = Stage::new(Origin::Server, &[plain(1), plain(2)]);
+    stage.reply(1, lookup);
+    let screen = stage.open();
+    stage.complete(1);
+    same(stage.action(&screen).await, go_on(2));
+    // The first page from the end holds neither.
+    stage.list(Origin::Server, &[plain(8), plain(9)]);
+    screen.set_order(Order::Desc);
+    let details = stage.settle(&screen).await;
+    same(details.primary, go_on(2));
+    same(details.primary_number, Some(2.0));
+}
+
+#[test]
+fn the_server_still_changes_the_next_chapter_after_the_order_is_turned() {
+    play(turned_and_deleted_run());
+}
+
+async fn turned_and_deleted_run() {
+    let stage = Stage::new(Origin::Server, &[plain(1), plain(2)]);
+    let screen = stage.open();
+    stage.complete(1);
+    same(stage.action(&screen).await, go_on(2));
+    // Chapter 2 was deleted since.
+    stage.reply(1, Reply::Says(followed(1, Some(3))));
+    stage.reply(3, Reply::Says(followed(3, None)));
+    stage.list(Origin::Server, &[plain(8), plain(9)]);
+    screen.set_order(Order::Desc);
+    same(stage.action(&screen).await, go_on(3));
+}
+
+#[test]
 fn a_screen_closed_at_once_loads_nothing() {
     play(closed_run());
 }

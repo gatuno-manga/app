@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.gatuno.core.ffi.ReaderChapter
 import com.gatuno.core.ffi.ReaderContentType
+import com.gatuno.designsystem.book.chapterNumberText
 import com.gatuno.designsystem.components.ListIcons
 
 // What the overlay bars have for a text chapter alone.
@@ -15,7 +16,7 @@ internal fun chapterLine(
     chapter: ReaderChapter,
     position: PagePosition?,
 ): String {
-    val fallback = stringResource(R.string.reader_reading_chapter_number, chapter.number)
+    val fallback = stringResource(R.string.reader_reading_chapter_number, chapterNumberText(chapter.number))
     val name = chapter.title?.takeIf { it.isNotBlank() } ?: fallback
     if (position == null || chapter.contentType != ReaderContentType.TEXT) return name
     return stringResource(R.string.reader_reading_chapter_percent, position.percent, name)

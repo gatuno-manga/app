@@ -60,7 +60,7 @@ private fun AppSnackbar(
 
 /** Whether the message keeps its words whole, in few lines, beside the action in a host of [hostWidth]. */
 @Composable
-private fun fitsBesideAction(
+internal fun fitsBesideAction(
     visuals: SnackbarVisuals,
     hostWidth: Dp,
 ): Boolean {

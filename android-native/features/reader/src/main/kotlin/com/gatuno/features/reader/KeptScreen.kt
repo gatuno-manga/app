@@ -26,8 +26,16 @@ internal class KeptScreen(
         return spot?.let { Anchor(Hold.Middle, it) } ?: view.anchor.value
     }
 
-    /** Whether the whole text is on the screen, so that there is nowhere to scroll to. */
-    fun fits() = !list.canScrollBackward && !list.canScrollForward
+    /**
+     * Whether the whole text is on the screen from its start. What is drawn under the text is not
+     * asked about: the end of the text is where its last piece ends.
+     */
+    fun fits(): Boolean {
+        if (list.canScrollBackward) return false
+        val info = list.layoutInfo
+        val last = info.visibleItemsInfo.firstOrNull { it.index == view.map.pieces.lastIndex + TITLE_ITEMS }
+        return last != null && last.offset + last.size <= info.viewportEndOffset - info.afterContentPadding
+    }
 
     /** Puts the kept place back where it was. */
     suspend fun restore() {

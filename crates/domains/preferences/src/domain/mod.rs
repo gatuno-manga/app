@@ -16,7 +16,8 @@ pub use crate::domain::ports::{
     SettingsTextError,
 };
 pub use crate::domain::protected::{
-    LockSnapshot, LockState, LockValues, ProtectedRead, Unreadable,
+    DEFAULT_GRACE_SECONDS, LockChoices, LockSnapshot, LockState, LockValues, ProtectedRead,
+    Unreadable,
 };
 pub use crate::domain::reader::{
     DyslexiaPreset, FontFamily, FontSize, Italics, LetterSpacing, LineChars, LineHeight, LineWidth,

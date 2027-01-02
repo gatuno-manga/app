@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.runtime.Composable
@@ -28,17 +29,13 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.gatuno.core.ffi.ReaderChapter
-import com.gatuno.core.ffi.ReaderPage
-import com.gatuno.designsystem.image.PageSize
 import com.gatuno.designsystem.image.PageSource
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /** A page is no wider than this at 100%, as the tablet frames of #472 draw it. */
 private val MaxColumn = 840.dp
-
-/** The least height of a page that says it failed, before the font scale. */
-private val FailedHeight = 240.dp
 
 internal const val PAGE_LIST_TAG = "reader-pages"
 
@@ -71,12 +68,12 @@ internal fun ImageReader(
         val viewport = constraints.maxHeight
         val base = minOf(screen, with(LocalDensity.current) { MaxColumn.roundToPx() })
         val width = (base * pages.zoom.value).roundToInt().coerceAtLeast(1)
-        val failed = with(LocalDensity.current) { (FailedHeight.toPx() * fontScale).roundToInt() }
         pages.columnWidth = base
-        val least = LeastSizes(base, failed)
+        val least = leastSizes(base)
         val shapes = chapter.pages.mapIndexed { index, page -> shapeOf(page, pages.loader.of(index), least) }
-        val column = remember(shapes, width, viewport) { PageColumn(shapes, width, viewport) }
         val state = rememberReaderState(chapter, pages.zoom)
+        val column =
+            remember(shapes, width, viewport, state.tail) { PageColumn(shapes, width, viewport).over(state.tail) }
         state.fling.decay = rememberSplineBasedDecay()
         state.lay(column, ReaderView(chapter.startPage.toInt(), screen, base))
         Follow(state, pages.loader, events)
@@ -101,33 +98,6 @@ private fun rememberReaderState(
     }
 }
 
-/** The width of a page at 100%, and the height of one that says it failed, in pixels. */
-private data class LeastSizes(
-    val column: Int,
-    val failed: Int,
-)
-
-private fun shapeOf(
-    page: ReaderPage,
-    load: PageLoad?,
-    least: LeastSizes,
-): PageShape {
-    val width = page.width?.toInt() ?: 0
-    val height = page.height?.toInt() ?: 0
-    val told = if (width > 0 && height > 0) PageRatio(width, height) else FallbackRatio
-    return when (load) {
-        // A page whose size was told has its parts already, so that its file changes nothing.
-        null ->
-            PageShape(
-                told,
-                if (told === FallbackRatio) emptyList() else rowsOf(PageSize(width, height, true), least.column),
-            )
-        PageLoad.Failed -> PageShape(told, minHeight = least.failed)
-        is PageLoad.Loaded ->
-            PageShape(PageRatio(load.size.width, load.size.height), rowsOf(load.size, least.column))
-    }
-}
-
 /** Asks for the pages around the screen and reports the page the user is on, as the list moves. */
 @Composable
 private fun Follow(
@@ -135,10 +105,14 @@ private fun Follow(
     loader: PageLoader,
     events: ReaderContentEvents,
 ) {
-    val report by rememberUpdatedState(events.onPageVisible)
-    val scrolled by rememberUpdatedState(events.onScrolled)
+    val told by rememberUpdatedState(events)
+    LaunchedEffect(state, events.starts) {
+        events.starts.receiveAsFlow().collect {
+            state.toStart()
+            told.onPageVisible(0)
+        }
+    }
     LaunchedEffect(state, loader) {
-        var told = false
         snapshotFlow {
             val place = state.list.firstVisibleItemIndex to state.list.firstVisibleItemScrollOffset
             Triple(state.version, loader.arrivals, place)
@@ -146,13 +120,7 @@ private fun Follow(
             val (index, offset) = place
             val column = state.column ?: return@collect
             loader.want(column.around(column.scrollOf(index, offset)))
-            val page = state.observe { at, scroll -> shownAll(at, scroll, loader) }
-            // Before the page, so that a scroll that stays on its page is told too.
-            if (!told && state.userMoved) {
-                told = true
-                scrolled()
-            }
-            page?.let(report)
+            state.observe(told.onScrolled) { at, scroll -> shownAll(at, scroll, loader) }?.let(told.onPageVisible)
             val speed = state.fling.takeCut()
             if (speed != 0f) launch { state.list.scroll { with(state.fling) { performFling(speed) } } }
         }
@@ -217,7 +185,6 @@ private fun Pages(
     content: ListContent,
     panned: Boolean,
 ) {
-    val column = content.column
     LazyColumn(
         state = content.state.list,
         userScrollEnabled = !panned,
@@ -228,17 +195,24 @@ private fun Pages(
                 .testTag(PAGE_LIST_TAG)
                 .then(if (panned) Modifier.scrollsBothWays(content.state) else Modifier),
     ) {
-        itemsIndexed(column.parts, key = { _, part -> part.key }) { index, part ->
-            val size =
-                PartSize(
-                    column.width,
-                    part.height,
-                    column.viewport,
-                    pageTop = part.top - column.top(part.page),
-                    pageHeight = column.height(part.page),
-                )
-            PagePart(content.chapter, part, content.pages, size, Modifier.sizedWhenMeasured(content, index, size))
-        }
+        pageItems(content)
+        creditsUnderPages(content.chapter) { content.state.tail = it }
+    }
+}
+
+/** One item for each part of a page. */
+private fun LazyListScope.pageItems(content: ListContent) {
+    val column = content.column
+    itemsIndexed(column.parts, key = { _, part -> part.key }) { index, part ->
+        val size =
+            PartSize(
+                column.width,
+                part.height,
+                column.viewport,
+                pageTop = part.top - column.top(part.page),
+                pageHeight = column.height(part.page),
+            )
+        PagePart(content.chapter, part, content.pages, size, Modifier.sizedWhenMeasured(content, index, size))
     }
 }
 

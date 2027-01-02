@@ -70,6 +70,12 @@ class ReaderViewModel(
     /** The images and the place reports of a text chapter, kept while the screen is rebuilt. */
     internal val text = TextPages(screen, departing = { departing })
 
+    /**
+     * The destination named no page: the chapter opens where it was left (`READ-R1`). Taken before
+     * any page is saved with the route.
+     */
+    val opensWhereLeft: Boolean = route.page == null
+
     /** What the frame shows. */
     val state: StateFlow<ReaderState> = screen.state
 

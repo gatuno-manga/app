@@ -227,7 +227,7 @@ mod tests {
 
     use super::super::scope_fixture::parts;
     use super::{ChapterCache, Listing};
-    use crate::domain::ChapterPage;
+    use crate::domain::{ChapterPage, ChapterQuery};
 
     const BOOK: &str = "123e4567-e89b-12d3-a456-426614174001";
 
@@ -247,7 +247,7 @@ mod tests {
     #[test]
     fn a_list_of_a_scope_that_moved_on_is_skipped_without_an_error() {
         let (cache, database) = cache();
-        let book = BookId::new(BOOK).expect("id");
+        let query = ChapterQuery::new(BookId::new(BOOK).expect("id"));
         let page = ChapterPage {
             chapters: Vec::new(),
             next_cursor: None,
@@ -263,12 +263,12 @@ mod tests {
         let stale = RequestScope::new(Generation::new(u64::MAX), None);
         assert!(!stale.is_current(&cache.scope()));
         assert_eq!(
-            cache.store_page(&stale, &Listing::new(&book, &page)),
+            cache.store_page(&stale, &Listing::new(&query, &page)),
             Ok(())
         );
         assert_eq!(lists(&database), 0);
         let now = cache.scope();
-        assert_eq!(cache.store_page(&now, &Listing::new(&book, &page)), Ok(()));
+        assert_eq!(cache.store_page(&now, &Listing::new(&query, &page)), Ok(()));
         assert_eq!(lists(&database), 1);
     }
 }

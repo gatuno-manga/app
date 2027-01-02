@@ -244,6 +244,10 @@ impl BookRepository for FakeServer {
         Box::pin(std::future::ready(Err(ContentError::Offline)))
     }
 
+    fn saved(&self, _query: &ListQuery) -> Result<Option<BookPage>, CacheError> {
+        Ok(None)
+    }
+
     fn cached(&self, _book: &BookId) -> Result<Option<Book>, CacheError> {
         Ok(None)
     }

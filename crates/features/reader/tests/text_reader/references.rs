@@ -36,12 +36,26 @@ fn a_link_keeps_only_http_and_https_urls() {
 }
 
 #[test]
+fn a_link_the_rule_refuses_keeps_its_words_as_plain_text() {
+    for refused in [
+        "https://ana@a.example/",
+        "https://a.example/a b",
+        "https://a.example/\u{202e}gpj",
+    ] {
+        let found = blocks(MARKDOWN, &format!("[see](<{refused}>)"));
+        assert_eq!(found, blocks(MARKDOWN, "see"), "{refused:?}");
+    }
+    let html = blocks(HTML, "<p><a href=\"ht\ttp://a.example\">see</a></p>");
+    assert_eq!(html, blocks(HTML, "<p>see</p>"));
+}
+
+#[test]
 fn the_stored_value_is_the_normalised_one() {
-    let target = LinkTarget::new("  ht\ttp://x\n ").expect("allowed");
+    let target = LinkTarget::new("  http://x\n ").expect("allowed");
     assert_eq!(target.as_str(), "http://x");
     let upper = LinkTarget::new("HTTPS://X/Y").expect("allowed");
     assert_eq!(upper.as_str(), "https://X/Y");
-    let source = ImageSource::new("\u{2} img/1.png\r\n").expect("allowed");
+    let source = ImageSource::new("\u{2} im\tg/1.png\r\n").expect("allowed");
     assert_eq!(source.as_str(), "img/1.png");
 }
 

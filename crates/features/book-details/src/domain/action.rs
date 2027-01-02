@@ -140,6 +140,9 @@ pub struct Evidence<'data> {
     pub listed: &'data [Chapter],
     /// What the places of `listed` are worth.
     pub run: Run,
+    /// The last list without a gap that was put away to load another, such as the other order.
+    /// What follows from it is offered, and asked for, until the new pages say it.
+    pub before: &'data [Chapter],
     /// What the cache holds of the chapter read last and of the one after it.
     pub cached: &'data [Chapter],
 }
@@ -227,7 +230,8 @@ fn after(evidence: &Evidence<'_>, done: &ChapterId) -> Decision {
         Some(Follow::Next(next)) => go_on(evidence, &next),
         Some(Follow::Last) => Decision::settled(Primary::Finished),
         None => Decision {
-            primary: kept_next(evidence, done)
+            primary: listed_follow(evidence.before, done)
+                .or_else(|| kept_next(evidence, done))
                 .map_or(Primary::Unavailable, |next| go_on(evidence, &next).primary),
             ask: Ask::Chapter(done.clone()),
         },
@@ -259,29 +263,31 @@ fn kind_of(evidence: &Evidence<'_>, chapter: &ChapterId) -> ChapterKind {
 /// What the server says comes after `done`. Its own word wins over the places in the list,
 /// except that a list which goes on is newer than its word that nothing follows.
 fn follow(evidence: &Evidence<'_>, done: &ChapterId) -> Option<Follow> {
-    let listed = || listed_follow(evidence, done);
+    let listed = || match evidence.run {
+        Run::Unbroken => listed_follow(evidence.listed, done).map(Follow::Next),
+        Run::Gapped => None,
+    };
     match evidence.learned.follows.get(done) {
-        Some(Follow::Last) => listed().or(Some(Follow::Last)),
+        Some(Follow::Last) => {
+            let gone = || listed_follow(evidence.before, done).map(Follow::Next);
+            listed().or_else(gone).or(Some(Follow::Last))
+        }
         Some(next) => Some(next.clone()),
         None => listed(),
     }
 }
 
-/// The next chapter of the list in the language of `done`; none when the list holds none, which
+/// The next chapter of `chapters` in the language of `done`; none when they hold none, which
 /// is never the word that `done` is the last.
-fn listed_follow(evidence: &Evidence<'_>, done: &ChapterId) -> Option<Follow> {
-    if evidence.run == Run::Gapped {
-        return None;
-    }
-    let from = find(evidence.listed, done)?;
+fn listed_follow(chapters: &[Chapter], done: &ChapterId) -> Option<ChapterId> {
+    let from = find(chapters, done)?;
     let later =
         |each: &&Chapter| each.language_code == from.language_code && each.index > from.index;
-    let next = evidence
-        .listed
+    let next = chapters
         .iter()
         .filter(later)
         .min_by(|left, right| place(left, right));
-    next.map(|each| Follow::Next(each.chapter_id.clone()))
+    next.map(|each| each.chapter_id.clone())
 }
 
 /// The next chapter the cache keeps. That it keeps none says nothing: a chapter may have been

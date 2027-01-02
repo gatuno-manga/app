@@ -43,6 +43,7 @@ import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.DeviceCredential
 import com.gatuno.core.ffi.DeviceScreenLock
 import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.core.ffi.LockChoices
 import com.gatuno.core.ffi.LockMode
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
@@ -290,6 +291,63 @@ class AppLockSettingsPageTest {
         become(locked)
         rule.onNodeWithText(stringRes(notice)).assertDoesNotExist()
         rule.onAllNodes(switch).assertCountEquals(2)
+    }
+
+    @Test
+    fun `choices that went back to their defaults are announced, and told as shown`() {
+        show(locked.copy(choices = LockChoices.REPLACED))
+
+        val notice = R.string.app_lock_page_choices_replaced
+        rule.onNode(live and hasText(stringRes(notice))).assertIsDisplayed()
+        assertEquals(listOf(Command("toldChoices", emptyList())), screen.script.commands)
+
+        become(locked)
+        rule.onNodeWithText(stringRes(notice)).assertDoesNotExist()
+    }
+
+    @Test
+    fun `choices that go back while the page is in front are told as shown`() {
+        show(locked)
+
+        become(locked.copy(choices = LockChoices.REPLACED))
+
+        assertEquals(listOf(Command("toldChoices", emptyList())), screen.script.commands)
+    }
+
+    /** After the reset of the cover the lock is off, and the choices are not on the page. */
+    @Test
+    fun `choices that the page does not show are not told until it does`() {
+        show(appLockPage(choices = LockChoices.REPLACED))
+        val notice = stringRes(R.string.app_lock_page_choices_replaced)
+        rule.onNodeWithText(notice).assertDoesNotExist()
+        become(locked.copy(choices = LockChoices.REPLACED, screenLock = withoutScreenLock))
+        rule.onNodeWithText(notice).assertDoesNotExist()
+        assertEquals(emptyList<Command>(), screen.script.commands)
+
+        become(locked.copy(choices = LockChoices.REPLACED))
+
+        rule.onNodeWithText(notice).assertIsDisplayed()
+        assertEquals(listOf(Command("toldChoices", emptyList())), screen.script.commands)
+    }
+
+    @Test
+    fun `a page in a hidden tab has not shown its notice to anybody`() {
+        show(locked)
+        tabMovesTo(Lifecycle.State.CREATED)
+        screen.script.state = locked.copy(choices = LockChoices.REPLACED)
+        rule.waitForIdle()
+        assertFalse(screen.script.commands.any { it.name == "toldChoices" })
+
+        tabMovesTo(Lifecycle.State.RESUMED)
+        assertEquals(1, screen.script.commands.count { it.name == "toldChoices" })
+    }
+
+    @Test
+    fun `with every choice kept there is no notice`() {
+        show(locked)
+
+        rule.onNodeWithText(stringRes(R.string.app_lock_page_choices_replaced)).assertDoesNotExist()
+        assertEquals(emptyList<Command>(), screen.script.commands)
     }
 
     @Test

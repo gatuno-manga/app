@@ -7,6 +7,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -32,10 +33,10 @@ import com.gatuno.core.ffi.BookRequestSource
 import com.gatuno.core.ffi.BookRequestStatus
 import com.gatuno.core.ffi.Destination
 import com.gatuno.core.ffi.ErrorCode
+import com.gatuno.featureapi.Relaunch
 import com.gatuno.testing.fakes.LoadingBookRequests
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -101,7 +102,7 @@ class RequestsListScreenTest {
         show(listOfRequests(rejected))
 
         rule.onNodeWithText("Rejeitado").assertExists()
-        rule.onNodeWithText("Solicitado em 12 de nov. de 2026").assertIsDisplayed()
+        rule.onNodeWithText("Pedido em 12 de nov. de 2026").assertIsDisplayed()
     }
 
     @Test
@@ -149,11 +150,12 @@ class RequestsListScreenTest {
     }
 
     @Test
-    fun `a tap on what is no address opens nothing`() {
-        show(listOfRequests(rejected.copy(url = "not a url")))
+    fun `an address the core gave no link for is plain text with nothing to tap`() {
+        val refused = "https://ana@example.com/"
+        show(listOfRequests(rejected.copy(url = refused, link = null)))
 
-        link("not a url").performClick()
-        assertNull(startedUrl())
+        link(refused).assertDoesNotExist()
+        rule.onNodeWithText(refused).assertIsDisplayed().assertHasNoClickAction()
     }
 
     @Test
@@ -193,6 +195,19 @@ class RequestsListScreenTest {
     }
 
     @Test
+    fun `only an untrusted certificate offers to restart the app`() {
+        val restart = text(DesignR.string.error_restart)
+        show(listOfRequests(load = BookRequestLoad.Failed(Broken)))
+        rule.onNodeWithText(restart).assertDoesNotExist()
+
+        become(listOfRequests(load = BookRequestLoad.Failed(BookRequestFailure.Other(ErrorCode.Tls()))))
+        rule.onNodeWithText(text(DesignR.string.error_tls_install), substring = true).assertIsDisplayed()
+        rule.onNodeWithText(restart).performClick()
+
+        assertEquals(listOf(Relaunch.SAME_PLACE), fixture.relaunches)
+    }
+
+    @Test
     fun `each failure has its own sentence`() {
         show(LoadingBookRequests)
         val sentences =
@@ -204,7 +219,7 @@ class RequestsListScreenTest {
             )
         sentences.forEach { (failure, sentence) ->
             become(listOfRequests(load = BookRequestLoad.Failed(failure)))
-            rule.onNodeWithText(text(sentence)).assertIsDisplayed()
+            rule.onNodeWithText(text(sentence), substring = true).assertIsDisplayed()
         }
     }
 

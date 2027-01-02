@@ -5,7 +5,7 @@
     <string name="book_requests_load_failed">Não foi possível carregar os pedidos.</string>
     <string name="book_requests_refresh_failed">Não foi possível atualizar os pedidos.</string>
     <string name="book_requests_more_failed">Não foi possível carregar mais pedidos</string>
-    <string name="book_requests_offline">Sem conexão com o servidor. Tente de novo quando ele responder.</string>
+    <string name="book_requests_offline">Sem conexão com o servidor. Tente novamente quando ele responder.</string>
     <string name="book_requests_nothing_saved">Nenhum pedido está salvo neste aparelho. A lista carrega quando o servidor responder.</string>
     <string name="book_requests_forbidden">Sua conta não pode ver pedidos de livros.</string>
     <string name="book_requests_success">Pedido enviado</string>
@@ -13,7 +13,7 @@
     <string name="book_requests_card_open">abrir em outro app</string>
     <string name="book_requests_card_reason">Motivo: %1$s</string>
     <string name="book_requests_card_rejection">Mensagem de rejeição: %1$s</string>
-    <string name="book_requests_card_date">Solicitado em %1$s</string>
+    <string name="book_requests_card_date">Pedido em %1$s</string>
     <string name="book_requests_status_pending">Pendente</string>
     <string name="book_requests_status_approved">Aprovado</string>
     <string name="book_requests_status_rejected">Rejeitado</string>

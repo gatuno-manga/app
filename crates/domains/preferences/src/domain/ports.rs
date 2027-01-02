@@ -99,4 +99,21 @@ pub trait ProtectedValues: Send + Sync + fmt::Debug {
     /// # Errors
     /// [`MarkError`] when it still counts as begun; the replacement can be repeated.
     fn end_replacing(&self) -> Result<(), MarkError>;
+
+    /// Whether a choice was replaced by its default and the person was not told yet, in this
+    /// process or in one before it. Kept apart from the entries, as the mark of a replacement is;
+    /// an answer that cannot be had counts as not told.
+    fn replaced_untold(&self) -> bool;
+
+    /// Keeps, for the next process too, that the person is to be told.
+    ///
+    /// # Errors
+    /// [`MarkError`] when it was not kept: then no entry may be touched.
+    fn keep_replaced(&self) -> Result<(), MarkError>;
+
+    /// The person was told.
+    ///
+    /// # Errors
+    /// [`MarkError`] when it still counts as not told.
+    fn forget_replaced(&self) -> Result<(), MarkError>;
 }
