@@ -96,7 +96,7 @@ private fun Shell(
             // Only while the hosts are composed: the NavControllers have no graph otherwise.
             val offline = global?.connection == Connection.OFFLINE
             val graph = rememberShellGraph(deps, shell, state.start, offline)
-            ShellEffects(shell, state)
+            ShellEffects(shell, state, deps.requests.takeUnless { covered })
             val saved = rememberSaveableStateHolder()
             // Composed only while the app is not locked; what the screens saved waits for the unlock.
             if (!locked) saved.SaveableStateProvider(SCREENS_KEY) { StacksLayer(shell, graph, covered) }
@@ -127,9 +127,11 @@ private fun rememberShellController(deps: ShellDeps): ShellController {
     val root = rememberNavController()
     val tabs = tabRoots.indices.map { index -> key(index) { rememberNavController() } }
     val selected = rememberSaveable { mutableIntStateOf(0) }
+    val returnTab = rememberSaveable { mutableIntStateOf(NO_TAB) }
     val reselections = remember { SnapshotStateList<Int>().apply { repeat(tabRoots.size) { add(0) } } }
     return remember(deps, root, tabs) {
-        ShellController(deps.core, deps.table, ShellStacks(root, tabs, tabRoots, selected, reselections))
+        val stacks = ShellStacks(root, tabs, tabRoots, selected, reselections, returnTab)
+        ShellController(deps.core, deps.table, stacks)
     }
 }
 
@@ -198,6 +200,8 @@ private fun ShellBack(
 ) {
     val activity = LocalActivity.current
     BackHandler(enabled = covered && !fatalAlone) {}
+    // The hosts below come first while they have a page to pop.
+    BackHandler(enabled = !covered && shell.stacks.returnTab.intValue != NO_TAB) { shell.returnToTab() }
     val rootStack by shell.stacks.root.currentBackStack
         .collectAsState()
     BackHandler(enabled = !covered && shell.stacks.needsFallback(rootStack)) {

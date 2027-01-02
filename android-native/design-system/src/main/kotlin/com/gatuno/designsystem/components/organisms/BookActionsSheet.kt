@@ -27,6 +27,7 @@ import com.gatuno.designsystem.components.DownloadIcon
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.atoms.ImageCorners
 import com.gatuno.designsystem.components.atoms.ImageStyle
+import com.gatuno.designsystem.components.molecules.book.ActionNote
 import com.gatuno.designsystem.components.molecules.book.BookActionRow
 import com.gatuno.designsystem.components.molecules.book.BookCover
 import com.gatuno.designsystem.components.molecules.book.BookSummary
@@ -70,7 +71,9 @@ internal fun BookActionsSheet(
             BookActionRow(
                 label = ButtonLabel(stringResource(R.string.book_actions_download), DownloadIcon),
                 onClick = { close(choices.download) },
-                unavailable = stringResource(R.string.book_actions_needs_server).takeIf { connection.isOffline() },
+                note =
+                    ActionNote(stringResource(R.string.book_actions_needs_server), isAvailable = false)
+                        .takeIf { connection.isOffline() },
             )
         }
     }

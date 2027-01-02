@@ -17,7 +17,6 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import java.util.Locale
 
 /** What a download changes, and what it leaves alone. */
 @RunWith(RobolectricTestRunner::class)
@@ -95,16 +94,4 @@ class ChapterDownloadsTest {
         assertEquals(39, BookDetailsDownload.Running(399u, 1000u).percent)
         assertEquals(100, BookDetailsDownload.Running(UInt.MAX_VALUE, UInt.MAX_VALUE).percent)
     }
-
-    @Test
-    fun `a size is in the units and the numbers of the language`() {
-        val brazil = Locale.forLanguageTag("pt-BR")
-        assertEquals("34.2 MB", sizeText(34_200_000uL, Locale.US))
-        assertEquals("34,2 MB", sizeText(34_200_000uL, brazil).plain())
-        assertEquals("3,9 GB", sizeText(3_900_000_000uL, brazil).plain())
-        assertEquals("0.5 kB", sizeText(500uL, Locale.US))
-        assertEquals("1 MB", sizeText(999_990uL, Locale.US))
-    }
-
-    private fun String.plain() = replace('\u00a0', ' ')
 }

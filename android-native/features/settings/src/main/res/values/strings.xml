@@ -59,4 +59,6 @@
     <string name="settings_settings_book_requests_desc">Ask for a book that is not in the library</string>
     <string name="settings_settings_mfa_desc">Protect your account with an authenticator app</string>
     <string name="settings_settings_app_lock_desc">Require your fingerprint, face or device PIN to open Gatuno</string>
+    <string name="settings_settings_downloads_all">Your downloads</string>
+    <string name="settings_settings_downloads_all_description">See every download by book, and the space they take</string>
 </resources>

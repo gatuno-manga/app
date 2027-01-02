@@ -15,6 +15,7 @@ import com.gatuno.core.ffi.Downloads
 import com.gatuno.core.ffi.Home
 import com.gatuno.core.ffi.Http
 import com.gatuno.core.ffi.Images
+import com.gatuno.core.ffi.LibraryShelf
 import com.gatuno.core.ffi.Logging
 import com.gatuno.core.ffi.NoHandle
 import com.gatuno.core.ffi.Preferences
@@ -78,6 +79,9 @@ open class FakeHttp : Http(NoHandle)
 
 /** A [Images] with no Rust object behind it. */
 open class FakeImages : Images(NoHandle)
+
+/** A [LibraryShelf] with no Rust object behind it. */
+open class FakeLibrary : LibraryShelf(NoHandle)
 
 /** A [Logging] with no Rust object behind it. */
 open class FakeLogging : Logging(NoHandle)

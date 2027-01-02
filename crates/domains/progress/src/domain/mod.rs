@@ -8,7 +8,9 @@ mod error;
 mod ports;
 mod position;
 mod progress;
+mod pull;
 mod scope;
+mod stamp;
 mod user;
 
 pub use crate::domain::error::{ProgressError, WriteError};
@@ -20,5 +22,9 @@ pub use crate::domain::progress::{
     ChapterProgress, ChapterRef, Completion, RECENT_BOOKS_LIMIT, ReadMark, Save, SyncState, Target,
     counts_as_read,
 };
+pub use crate::domain::pull::{
+    Merge, Pull, PullAnswer, PullError, PullFuture, PulledRow, RowState, SyncServer, adopted, merge,
+};
 pub use crate::domain::scope::{Scope, ScopeSource};
+pub use crate::domain::stamp::Stamp;
 pub use crate::domain::user::UserKey;

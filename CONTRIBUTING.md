@@ -90,14 +90,18 @@ runs them all through Gradle. `ci / changes` compares the changed files with `an
 `.github/`, and when none matches no emulator starts and the check ends green. The jobs enable KVM
 for the runner user and fail when `/dev/kvm` is still not writable, run each test once
 (no retry) on the API level of `just avd`, and upload the logcat as an artifact when they fail (the
-stack of a failed test is in the log). A criterion that names another API level is a run
+stack of a failed test is in the log). An emulator that boots without its networks (below) is booted
+again, at most twice (`tool/boot-emulator.sh`); an `adb uninstall` that fails is tried again and its
+reason printed, an emulator that went away fails the job at once, and every step has a time limit. A criterion that names another API level is a run
 by hand, recorded in its pull request.
 
 Before the build, `just native-instrumented` (in CI, a step of each job) waits for the device to have a
 validated Wi-Fi and validated mobile data, which the download tests need
 (`tool/await-networks.sh`). It recovers each once, the Wi-Fi by switching it off and on and the
 mobile data with airplane mode; about a minute and a half later it fails and lists the networks it
-found. In CI, re-run the job.
+found. On an emulator it also joins the Wi-Fi of the emulator by name. In CI,
+`tool/boot-emulator.sh` then stops the emulator and boots it again with its data wiped, and the job
+fails after three boots; a warning in the log says so each time.
 
 ## Claude Code setup
 
@@ -374,7 +378,7 @@ Filling a feature in edits only its own files: `crates/features/<name>/` in Rust
 The Kotlin modules under `android-native/features/` are `welcome`, `authentication`,
 `profile`, `settings`, `app-lock`, `home`, `browse`, `book-details`, `reader`, `library`,
 `book-requests` and `certificates`. A feature has a Rust crate only when it has a use case:
-`welcome` and `library` are Kotlin modules alone.
+`welcome` is a Kotlin module alone.
 
 - **Kotlin** discovers features on its own. `settings.gradle.kts` includes every directory
   under `android-native/features/` that has a `build.gradle.kts`, `:app` depends on all of

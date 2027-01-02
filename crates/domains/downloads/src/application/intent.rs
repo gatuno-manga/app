@@ -112,9 +112,23 @@ impl Intents {
         }
     }
 
+    /// [`Intents::begin`] for a request on every book: a pause or a delete stops every intent, in
+    /// the same step that gives it its place among the others.
+    #[must_use]
+    pub fn begin_all(&self, asked: Request) -> Intent {
+        let part = match asked {
+            Request::Pause | Request::Delete => Part::Stops(self.noted_stop(stop_every)),
+            _ => Part::Starts(self.open(None)),
+        };
+        Intent {
+            part,
+            intents: self.clone(),
+        }
+    }
+
     /// Stops every intent, whatever its book.
     pub(super) fn stop_all(&self) {
-        stop(&mut self.ledger(), |_| true);
+        stop_every(&mut self.ledger());
     }
 
     fn open(&self, book: Option<&BookId>) -> u64 {
@@ -133,8 +147,12 @@ impl Intents {
     /// Marks what was asked for before and notes the stop as one step: what is asked for beside it is
     /// either before it and marked, or after it and waits for it.
     fn open_stop(&self, asked: Request, selection: &Selection) -> u64 {
+        self.noted_stop(|ledger| marked(ledger, asked, selection))
+    }
+
+    fn noted_stop(&self, mark: impl FnOnce(&mut Ledger)) -> u64 {
         let mut ledger = self.ledger();
-        marked(&mut ledger, asked, selection);
+        mark(&mut ledger);
         let number = ledger.next();
         ledger.stops.insert(number);
         drop(ledger);
@@ -179,6 +197,10 @@ fn marked(ledger: &mut Ledger, asked: Request, selection: &Selection) {
 
 fn stop_about(ledger: &mut Ledger, book: &BookId) {
     stop(ledger, |each| each.as_ref() == Some(book));
+}
+
+fn stop_every(ledger: &mut Ledger) {
+    stop(ledger, |_| true);
 }
 
 fn stop(ledger: &mut Ledger, is_about: impl Fn(&Option<BookId>) -> bool) {

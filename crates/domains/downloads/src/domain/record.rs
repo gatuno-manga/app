@@ -162,38 +162,61 @@ impl Summary {
         states.into_iter().fold(Self::default(), Self::with)
     }
 
+    /// The sum of two summaries, of different chapters.
+    #[must_use]
+    pub const fn plus(self, other: Self) -> Self {
+        let (own, more) = (self.chapters, other.chapters);
+        Self {
+            chapters: Tally {
+                queued: own.queued.saturating_add(more.queued),
+                running: own.running.saturating_add(more.running),
+                paused: own.paused.saturating_add(more.paused),
+                failed: own.failed.saturating_add(more.failed),
+                done: own.done.saturating_add(more.done),
+            },
+            held: self.held.plus(other.held),
+            progress: self.progress.plus(other.progress),
+        }
+    }
+
     /// The summary with one more chapter in `state`.
     #[must_use]
     pub const fn with(self, state: State) -> Self {
+        self.with_many(state, 1)
+    }
+
+    /// The summary with `count` more chapters in `state`, which has the progress of all of them.
+    #[must_use]
+    pub const fn with_many(self, state: State, count: u32) -> Self {
         Self {
-            chapters: self.chapters.with(state),
-            held: self.held.with(state),
+            chapters: self.chapters.with(state, count),
+            held: self.held.with(state, count),
             progress: self.progress.plus(state.progress()),
         }
     }
 }
 
 impl Tally {
-    const fn with(self, state: State) -> Self {
+    const fn with(self, state: State, count: u32) -> Self {
         match state {
             State::Queued(_) => Self {
-                queued: self.queued.saturating_add(1),
+                queued: self.queued.saturating_add(count),
                 ..self
             },
             State::Running(_) => Self {
-                running: self.running.saturating_add(1),
+                running: self.running.saturating_add(count),
                 ..self
             },
             State::Paused => Self {
-                paused: self.paused.saturating_add(1),
+                paused: self.paused.saturating_add(count),
                 ..self
             },
             State::Failed(_) => Self {
-                failed: self.failed.saturating_add(1),
+                failed: self.failed.saturating_add(count),
                 ..self
             },
             State::Done => Self {
-                done: self.done.saturating_add(1),
+                done: self.done.saturating_add(count),
                 ..self
             },
         }
@@ -201,14 +224,22 @@ impl Tally {
 }
 
 impl Held {
-    const fn with(self, state: State) -> Self {
+    const fn plus(self, other: Self) -> Self {
+        let by_network = self.unmetered_network;
+        Self {
+            unmetered_network: by_network.saturating_add(other.unmetered_network),
+            connection: self.connection.saturating_add(other.connection),
+        }
+    }
+
+    const fn with(self, state: State, count: u32) -> Self {
         match state {
             State::Queued(Queued::Waiting(Waiting::UnmeteredNetwork)) => Self {
-                unmetered_network: self.unmetered_network.saturating_add(1),
+                unmetered_network: self.unmetered_network.saturating_add(count),
                 ..self
             },
             State::Queued(Queued::Waiting(Waiting::Connection)) => Self {
-                connection: self.connection.saturating_add(1),
+                connection: self.connection.saturating_add(count),
                 ..self
             },
             _ => self,

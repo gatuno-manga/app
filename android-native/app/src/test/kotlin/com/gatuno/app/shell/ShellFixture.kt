@@ -389,6 +389,9 @@ internal class ShellFixture(
     /** What holds the app back on a return; the tests of the shell alone have none. */
     var gate: ReturnGate? = null
 
+    /** What the system asks the app to open. */
+    val requests = OpenRequests()
+
     @Composable
     fun Shell(
         width: Dp,
@@ -396,7 +399,7 @@ internal class ShellFixture(
         options: ShellOptions = ShellOptions(),
     ) {
         val deps =
-            remember { ShellDeps(core, registry, FakeTable, gate = gate) }
+            remember { ShellDeps(core, registry, FakeTable, gate = gate, requests = requests) }
         val wired =
             remember(options) {
                 ShellOptions(options.covers, options.dropSavedNavigation) {

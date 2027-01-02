@@ -3,11 +3,14 @@
 //! The progress rows and read marks live in the store; the migration set is the crate's own.
 
 mod positions;
+mod pull;
 mod rows;
 mod schema;
 mod scopes;
+mod server;
 mod store;
 
-pub use crate::adapters::schema::MIGRATIONS;
+pub use crate::adapters::schema::{MIGRATIONS, NEXT_SEQUENCE};
 pub use crate::adapters::scopes::SessionScopes;
+pub use crate::adapters::server::HttpSync;
 pub use crate::adapters::store::StoredProgress;

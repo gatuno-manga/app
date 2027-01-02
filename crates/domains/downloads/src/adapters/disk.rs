@@ -3,6 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use gatuno_core::ChapterId;
+use rustix::fs::statvfs;
 
 use crate::adapters::partial::{Spot, prune};
 use crate::domain::{ByteCount, FileName, Files};
@@ -32,6 +33,15 @@ impl DiskFiles {
             .flatten()
             .flatten()
     }
+}
+
+/// The free space of the disk that holds `directory`, or will once it is made.
+pub(super) fn free_at(directory: &Path) -> Option<ByteCount> {
+    let existing = directory.ancestors().find(|path| path.exists())?;
+    let found = statvfs(existing).ok()?;
+    Some(ByteCount::new(
+        found.f_bavail.saturating_mul(found.f_frsize),
+    ))
 }
 
 /// Removes a directory with what it holds; one that is not there is not a failure.
@@ -79,5 +89,9 @@ impl Files for DiskFiles {
     fn remove_chapter(&self, chapter: &ChapterId) {
         remove_tree(&self.root.join(chapter.as_str()));
         Spot::of(&self.root, chapter).clear();
+    }
+
+    fn free(&self) -> Option<ByteCount> {
+        free_at(&self.root)
     }
 }
