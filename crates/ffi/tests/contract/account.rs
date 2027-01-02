@@ -74,9 +74,8 @@ async fn posted(app: &App, route: &str, body: &Value) -> Value {
     serde_json::from_slice(answer.body()).expect("json")
 }
 
-/// The routes of the progress, which no crate calls yet: the methods and the bodies they will
-/// have. `POST /chapters/batch/read` is not here: up to v2.7.0 it answers 404 (gatuno-manga/api
-/// PR 256).
+/// Routes of the progress that no crate calls: `/sync/push`, `/sync/pull`, the save of one
+/// position and the removal of a mark. The calls `gatuno-progress` makes are in `progress.rs`.
 #[test]
 #[ignore = "needs the api of `just contract-test`"]
 fn a_read_mark_and_a_reading_position_are_taken() {

@@ -211,6 +211,28 @@ async fn a_push_the_server_refused_is_not_taken_for_the_apps() {
     assert_eq!((kept(&world, 1), api.page(1)), (sent_as(4, 2), Some(4)));
 }
 
+/// Once the server answered, what was sent is no longer looked for in its rows.
+async fn an_answered_push_is_forgotten() {
+    let (world, api) = saved_over_a_synced_row().await;
+    synced(&world).await;
+    api.state().write(1, 4);
+    drop(world.save(1, 2));
+    synced(&world).await;
+    assert_eq!((kept(&world, 1), api.page(1)), (sent_as(4, 3), Some(4)));
+}
+
+/// The same revision is sent again and refused, and only then saved over: the push that was lost stays known.
+async fn a_refusal_forgets_only_what_its_request_noted() {
+    let (world, api) = saved_over_a_synced_row().await;
+    api.state().failures.push_back(Failure::LostAnswer);
+    sync(&world).await.unwrap_err();
+    api.state().failures.push_back(Failure::Status(400));
+    sync(&world).await.unwrap_err();
+    drop(world.save(1, 6));
+    synced(&world).await;
+    assert_eq!(kept(&world, 1), waits_on(6, 2));
+}
+
 // Every other conflict.
 
 async fn a_conflict_takes_the_row_of_the_server() {
@@ -541,7 +563,8 @@ fn with_an_index_out_of_range(data: &mut Value) {
 }
 
 fn with_an_index_twice(data: &mut Value) {
-    data["results"][1] = data["results"][0].clone();
+    let first = data["results"][0].clone();
+    data["results"].as_array_mut().unwrap().push(first);
 }
 
 fn without_a_stamp(data: &mut Value) {
@@ -708,6 +731,8 @@ scenario!(
     refused_push_forgotten,
     a_push_the_server_refused_is_not_taken_for_the_apps
 );
+scenario!(answered_forgotten, an_answered_push_is_forgotten);
+scenario!(only_noted, a_refusal_forgets_only_what_its_request_noted);
 scenario!(conflict, a_conflict_takes_the_row_of_the_server);
 scenario!(
     conflict_with_a_save_meanwhile,

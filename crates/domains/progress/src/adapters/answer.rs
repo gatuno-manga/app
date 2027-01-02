@@ -128,10 +128,8 @@ fn write(
             rows::put_deleted(connection, (user, chapter), stamp.as_str())?;
             rows::remove(connection, user, chapter).map(drop)
         }
-        Write::Drop => {
-            rows::forget_deleted(connection, user, chapter)?;
-            rows::remove(connection, user, chapter).map(drop)
-        }
+        // A row that waits has its base in itself, so nothing else of it is left behind.
+        Write::Drop => rows::remove(connection, user, chapter).map(drop),
     }
 }
 
