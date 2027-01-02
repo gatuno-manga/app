@@ -112,6 +112,30 @@ fn a_manifest_that_fails_another_way_is_not_tried_again() {
 }
 
 #[test]
+fn a_chapter_the_account_may_not_open_waits_for_the_user_to_try_again() {
+    on_runtime(async {
+        let (api, raw) = fixture().await;
+        raw.serve("/1-1.webp", vec![raw::whole(b"a")]);
+        manifest_mock(&api, 403, 1).await;
+        let pages = [(raw.url("/1-1.webp"), None)];
+        mount(&api, 1, &images(1, &book(AKIRA), &pages)).await;
+        let rig = rig(Setup::on(&api.uri()));
+        rig.queue(&[1]).await;
+        rig.drain().await.expect("a run");
+        assert_eq!(rig.state(1), Some(State::Failed(Failure::NoAccess)));
+        // The access is back, and a second run does not find out by itself.
+        rig.drain().await.expect("a second run");
+        assert_eq!(rig.state(1), Some(State::Failed(Failure::NoAccess)));
+        assert_eq!(manifest_requests(&api).await, 1);
+        let selection = Selection::Chapters(vec![chapter(1)]);
+        let asked = rig.downloads.apply(Request::Retry, &selection).await;
+        asked.expect("try again");
+        rig.drain().await.expect("a third run");
+        assert_eq!(rig.state(1), Some(State::Done));
+    });
+}
+
+#[test]
 fn a_manifest_that_times_out_every_time_fails_the_chapter_as_timed_out() {
     on_runtime(async {
         let api = HttpMock::start().await;

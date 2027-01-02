@@ -375,6 +375,6 @@ async fn is_refused((status, code): (u16, ErrorCode)) {
 
 #[test]
 fn a_chapter_deleted_or_hidden_on_the_server_is_not_answered_from_the_stored_manifest() {
-    let answers = [(404, ErrorCode::NotFound), (403, ErrorCode::Validation)];
+    let answers = [(404, ErrorCode::NotFound), (403, ErrorCode::NoAccess)];
     each(answers, is_refused);
 }

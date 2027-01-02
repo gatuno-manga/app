@@ -496,6 +496,8 @@ pub enum BookDetailsDownloadFailure {
     StorageFull,
     /// The chapter is not on the server.
     NotFound,
+    /// The account may not open the chapter.
+    NoAccess,
     /// The server did not answer in time.
     TimedOut,
     /// The server failed.
@@ -510,6 +512,7 @@ impl From<Failure> for BookDetailsDownloadFailure {
             Failure::SignInAgain => Self::SignInAgain,
             Failure::StorageFull => Self::StorageFull,
             Failure::NotFound => Self::NotFound,
+            Failure::NoAccess => Self::NoAccess,
             Failure::TimedOut => Self::TimedOut,
             Failure::Server => Self::Server,
             Failure::Unknown => Self::Unknown,

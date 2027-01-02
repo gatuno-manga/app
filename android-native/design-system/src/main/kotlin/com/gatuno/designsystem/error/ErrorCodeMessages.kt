@@ -16,6 +16,7 @@ fun ErrorCode.messageRes(): Int =
         is ErrorCode.Offline -> R.string.error_code_offline
         is ErrorCode.Transient -> R.string.error_code_transient
         is ErrorCode.Unauthorized -> R.string.error_code_unauthorized
+        is ErrorCode.NoAccess -> R.string.error_code_no_access
         is ErrorCode.SessionEnded -> R.string.error_code_session_ended
         is ErrorCode.Validation -> R.string.error_code_validation
         is ErrorCode.TooManyRequests -> R.string.error_code_too_many_requests

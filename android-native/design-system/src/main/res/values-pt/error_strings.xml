@@ -8,6 +8,7 @@
     <string name="error_code_offline">Você está offline e nada disso está salvo neste dispositivo.</string>
     <string name="error_code_transient">Algo deu errado. Tente novamente.</string>
     <string name="error_code_unauthorized">Você precisa entrar para fazer isso.</string>
+    <string name="error_code_no_access">Sua conta não tem acesso a isto. Se você não entrou, entrar pode ajudar.</string>
     <string name="error_code_session_ended">Sua sessão terminou. Entre novamente.</string>
     <string name="error_code_validation">O servidor não aceitou isso. Confira o que você digitou.</string>
     <string name="error_code_too_many_requests">Muitas solicitações. Aguarde um instante e tente novamente.</string>
