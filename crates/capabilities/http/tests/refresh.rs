@@ -231,10 +231,10 @@ fn with_a_base_path_a_wrong_code_is_still_not_retried() {
         answers(api.server(), route, ResponseTemplate::new(401)).await;
         refresh_answers(api.server(), renewed(), 0).await;
         let app = try_real(&format!("{}/api", api.uri()), &auth!()).expect("setup");
-        let refused = status_of(&app.http, "/auth/mfa/totp/disable").await;
+        let refused = app.http.post("/auth/mfa/totp/disable").send().await;
         assert_eq!(
-            refused.map_err(HttpError::code),
-            Err(ErrorCode::Unauthorized)
+            refused.err().map(HttpError::code),
+            Some(ErrorCode::Unauthorized)
         );
         assert_eq!(seen(api.server(), route).await.len(), 1);
     });
@@ -244,14 +244,14 @@ fn with_a_base_path_a_wrong_code_is_still_not_retried() {
 fn a_401_is_refreshed_once_and_the_request_retried_once() {
     run!(async {
         let api = HttpMock::start().await;
-        guarded(api.server(), "/books").await;
+        guarded(api.server(), "/book-requests").await;
         refresh_answers(api.server(), renewed(), 1).await;
         let app = app!(api);
-        let reply = app.http.post("/books").body("payload").send().await;
+        let reply = app.http.post("/book-requests").body("payload").send().await;
         assert_eq!(reply.expect("retried").status().as_u16(), 200);
-        let books = seen(api.server(), "/books").await;
-        assert_eq!(books.len(), 2);
-        assert!(books.iter().all(|sent| sent.body == b"payload"));
+        let requests = seen(api.server(), "/book-requests").await;
+        assert_eq!(requests.len(), 2);
+        assert!(requests.iter().all(|sent| sent.body == b"payload"));
     });
 }
 

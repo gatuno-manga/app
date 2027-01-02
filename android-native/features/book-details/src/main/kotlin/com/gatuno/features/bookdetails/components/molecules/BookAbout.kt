@@ -21,21 +21,26 @@ import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.bookdetails.BookTexts
 import com.gatuno.features.bookdetails.R
 import com.gatuno.features.bookdetails.components.atoms.BookTag
+import com.gatuno.features.bookdetails.components.atoms.TagTone
 
 private val TagSkeletons = listOf(84.dp, 58.dp, 60.dp, 110.dp)
 private val TagSkeletonHeight = 31.dp
 private const val SYNOPSIS_LINES = 4
 
-/** `App/Molecule/Livro/Sobre`: the tags, said as one item, and the synopsis. */
+/**
+ * `App/Molecule/Livro/Sobre`: the sensitive content, then the tags, and the synopsis. The tags are
+ * said as one item, which tells the two kinds apart in words as the colour does for the eye.
+ */
 @Composable
 internal fun BookAbout(
     book: BookTexts,
     modifier: Modifier = Modifier,
 ) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(GatunoSpacing.lg)) {
-        if (book.tags.isNotEmpty()) {
-            val spoken = stringResource(R.string.book_details_tags, book.tags.joinToString())
+        if (book.hasTags) {
+            val spoken = book.spokenTags()
             Tags(Modifier.clearAndSetSemantics { contentDescription = spoken }) {
+                book.sensitive.forEach { BookTag(it, tone = TagTone.Sensitive) }
                 book.tags.forEach { BookTag(it) }
             }
         }
@@ -50,7 +55,16 @@ internal fun BookAbout(
 }
 
 /** Whether there is anything to say about the book. */
-internal val BookTexts.hasAbout: Boolean get() = tags.isNotEmpty() || synopsis != null
+internal val BookTexts.hasAbout: Boolean get() = hasTags || synopsis != null
+
+private val BookTexts.hasTags: Boolean get() = sensitive.isNotEmpty() || tags.isNotEmpty()
+
+@Composable
+private fun BookTexts.spokenTags(): String =
+    listOf(R.string.book_details_sensitive_content to sensitive, R.string.book_details_tags to tags)
+        .filter { (_, names) -> names.isNotEmpty() }
+        .map { (label, names) -> stringResource(label, names.joinToString()) }
+        .joinToString(". ")
 
 @Composable
 private fun Tags(

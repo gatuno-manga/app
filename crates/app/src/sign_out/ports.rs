@@ -110,7 +110,8 @@ pub trait Wipes: Debug + Send + Sync {
 
 /// The logout request.
 pub trait LogoutPort: Debug + Send + Sync {
-    /// Calls logout with the tokens the session held, without a refresh. Best effort.
+    /// Calls logout with the tokens the session held. Best effort. It never touches the session,
+    /// which holds none of them any more.
     fn logout(&self, credentials: Credentials) -> Boxed<'_, Result<(), StepFailed>>;
 }
 

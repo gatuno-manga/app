@@ -1,13 +1,14 @@
 //! The mapping of the downloads of the book details screen to what crosses the FFI.
 
 use gatuno_book_details::domain as model;
-use gatuno_core::ErrorCode;
+use gatuno_content::Named;
+use gatuno_core::{BookId, ErrorCode};
 use gatuno_downloads::{ByteCount, Failure, Request, Setting};
 
 use super::{
-    BookDetailsAction, BookDetailsDownloadAll, BookDetailsDownloadFailure, BookDetailsDownloads,
-    BookDetailsNotice, BookDetailsPhase, BookDetailsPick, BookDetailsRemoval, BookDetailsSelection,
-    BookDetailsStrip, BookDetailsTap,
+    BookDetailsAction, BookDetailsBook, BookDetailsDownloadAll, BookDetailsDownloadFailure,
+    BookDetailsDownloads, BookDetailsNotice, BookDetailsPhase, BookDetailsPick, BookDetailsRemoval,
+    BookDetailsSelection, BookDetailsStrip, BookDetailsTap,
 };
 use crate::downloads::AutomaticDownload;
 
@@ -196,4 +197,28 @@ const CROSSED: BookDetailsDownloads = BookDetailsDownloads {
 #[test]
 fn the_downloads_of_the_book_keep_every_count_in_its_place() {
     assert_eq!(BookDetailsDownloads::from(&SHELF), CROSSED);
+}
+
+#[test]
+fn the_sensitive_content_crosses_apart_from_the_tags_and_not_known_is_not_none() {
+    let book = |sensitive_content| model::BookInfo {
+        book_id: BookId::new("123e4567-e89b-12d3-a456-426614174001").expect("id"),
+        title: "Akira".to_owned(),
+        description: None,
+        cover: None,
+        authors: Vec::new(),
+        tags: vec![Named {
+            identifier: "t1".to_owned(),
+            name: "Action".to_owned(),
+        }],
+        sensitive_content,
+        book_type: None,
+        publication_year: None,
+        chapter_count: None,
+    };
+    for known in [None, Some(Vec::new()), Some(vec!["Gore".to_owned()])] {
+        let crossed = BookDetailsBook::from(&book(known.clone()));
+        assert_eq!(crossed.sensitive_content, known);
+        assert_eq!(crossed.tags.len(), 1);
+    }
 }

@@ -1556,9 +1556,14 @@ bump is already the new one, and a cancel with it stops nothing.
    time, sets the wipe-pending marker (a file beside the bootstrap file), and
    the next start runs the three wipes again, once the stores are open and
    before anything reads them. The marker is best effort: it is a plain file, and if it cannot be written the next start has nothing to honour. The start order is recovery, then the sign-out start step (which clears the session entries a pending field names, whatever recovery did), then the wipes the marker names.
-4. Call logout with the detached token, no refresh, 5 s at most, best effort.
-   Only the access token and the refresh token the session held are sent, and
-   only to the server that issued them.
+4. Call logout (`GET /auth/logout`) with the detached tokens, 5 s at most, best
+   effort. Only the access token and the refresh token the session held are sent,
+   and only to the server that issued them. The api refuses an expired access
+   token here (gatuno-manga/api#168), which most sign-outs after a pause would
+   have, so on that 401 the detached refresh token is exchanged once and logout
+   is sent with the new pair, which is stored nowhere. All of it is inside the
+   5 s (#977; before it, nothing was refreshed and the session stayed open on the
+   server).
 
 The sequence runs from any auth state, because the lock reset of #429 can run
 it for a guest and again after a reset that failed. On a session already
@@ -2036,13 +2041,15 @@ above (#378).
 - A cover has one file and one width, 600 px (`COVER_WIDTH`, a default; #947).
   The lists of the api offer 600, 300, 150 and 75 px, and `content` stores as
   the source of a cover the widest that is at most 600, else the cover of the
-  list. At 3x a list row needs 210 px, a home card 420, a card of the two-column
-  grid about 510 and the book page 480, so one file is sharp in all of them;
-  the phone carousel (about 1170) scales it up. The details of a book answer the
-  original and no renditions, so they do not replace a source the row has.
-  Two sources for one book were the reason a cover was downloaded again on the
-  way from a list to the details and back. 300 px would be a quarter of the
-  pixels and soft in the grid and on the book page.
+  list. A cover whose original is at most 600 px wide is stored as it is, not
+  as one of its narrower renditions. At 3x a list row needs 210 px, a home card
+  420, a card of the two-column grid about 510 and the book page 480, so one
+  file is sharp in all of them; the phone carousel (about 1170) scales it up.
+  The details of a book answer the original and no renditions, so they do not
+  replace a source the row has. Two sources for one book were the reason a
+  cover was downloaded again on the way from a list to the details and back.
+  300 px would be a quarter of the pixels and soft in the grid and on the book
+  page.
 - The path request takes a cover (book id and source), kept as one file per
   book, or any other image by its source. A cover whose new source fails to
   load answers with the old file. A request fails only when nothing is stored:

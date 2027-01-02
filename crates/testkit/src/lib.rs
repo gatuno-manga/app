@@ -5,6 +5,7 @@
 //! dev-dependency only and must never be reachable from production code.
 //!
 //! - [`HttpMock`]: a wiremock server for stubbing the Gatuno API.
+//! - [`api_methods`]: the methods the api has for a path, which [`HttpMock`] holds a request to.
 //! - [`HttpsListener`]: an HTTPS server with a certificate of a [`TestCa`] and scripted responses.
 //! - [`FixedReplyListener`]: a TCP server that answers every connection with the same bytes.
 //! - [`MqttBroker`]: an in-process rumqttd broker, plain or TLS.
@@ -25,6 +26,7 @@ mod error;
 mod http;
 mod https;
 mod mqtt;
+mod routes;
 mod runtime;
 mod secret_store;
 mod session;
@@ -40,6 +42,7 @@ pub use error::TestkitError;
 pub use http::HttpMock;
 pub use https::{HttpsListener, ReceivedRequest, Refusal, ScriptedResponse};
 pub use mqtt::MqttBroker;
+pub use routes::{api_allows, api_methods};
 pub use runtime::{block_on, block_on_paused, runtime};
 pub use secret_store::FakeSecretStore;
 pub use session::signed_in_session;

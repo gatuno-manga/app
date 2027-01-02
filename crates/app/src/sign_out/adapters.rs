@@ -6,10 +6,11 @@ use std::sync::Arc;
 use gatuno_account::Account;
 use gatuno_content::{Content, Covers};
 use gatuno_downloads::Engine;
-use gatuno_http::{Http, endpoint};
+use gatuno_http::{Http, Response, endpoint};
 use gatuno_progress::Progress;
 use gatuno_realtime::Realtime;
-use gatuno_session::{Credentials, Owner, SecretStore, SecretStoreError, Session};
+use gatuno_session::{Credentials, Owner, RefreshOutcome, SecretStore, SecretStoreError, Session};
+use serde_json::Value;
 
 use super::ports::{
     Boxed, Cancels, LogoutPort, MarkerPort, PendingPort, Ports, RealtimePort, SessionPort,
@@ -18,10 +19,10 @@ use super::ports::{
 use crate::bootstrap::BootstrapFile;
 use crate::config::BootstrapDir;
 
-/// The cookie the api reads the refresh token from.
 /// The file whose presence says a wipe of the stored data did not finish.
 const MARKER: &str = "wipe_pending";
 
+/// The cookie the api reads the refresh token from.
 const REFRESH_COOKIE: &str = "refreshToken=";
 
 /// The objects the real ports call.
@@ -265,21 +266,61 @@ impl LogoutPort for HttpLogout {
     }
 }
 
-/// `POST /auth/logout` with the detached tokens: the access token as the bearer and the refresh
-/// token as the cookie the api reads it from. A caller-set `Authorization` is kept as it is and
-/// starts no refresh. The tokens go only to the server that issued them.
-async fn send_logout(http: &Http, credentials: Credentials) -> Result<(), StepFailed> {
+/// Ends the session of the detached tokens, which go only to the server that issued them.
+///
+/// The api asks for a valid access token as well as the refresh token, and an access token lives
+/// for minutes (gatuno-manga/api#168). When it has expired, the refresh token gets a new pair and
+/// the logout is sent with that; the new pair is stored nowhere.
+async fn send_logout(http: &Http, held: Credentials) -> Result<(), StepFailed> {
     let issuer = http.base_url().map(|base| base.origin().clone());
-    if issuer.as_ref() != Some(credentials.origin()) {
+    if issuer.as_ref() != Some(held.origin()) {
         return Err(StepFailed);
     }
-    let bearer = format!("Bearer {}", credentials.access().expose());
-    let cookie = format!("{REFRESH_COOKIE}{}", credentials.refresh().expose());
-    let sent = http
-        .post(endpoint::LOGOUT)
+    let first = ask_logout(http, &held).await?;
+    if !is_expired_access(&first) {
+        return ended(&first);
+    }
+    let renewed = renew(http, &held).await?;
+    ended(&ask_logout(http, &renewed).await?)
+}
+
+/// `GET /auth/logout`, the only method the api has for it, with the access token as the bearer and
+/// the refresh token as the cookie the api reads it from. A caller-set `Authorization` is kept as
+/// it is and starts no refresh of the client.
+async fn ask_logout(http: &Http, held: &Credentials) -> Result<Response, StepFailed> {
+    let bearer = format!("Bearer {}", held.access().expose());
+    let cookie = format!("{REFRESH_COOKIE}{}", held.refresh().expose());
+    http.get(endpoint::LOGOUT)
         .header("authorization", &bearer)
         .header("cookie", &cookie)
+        .any_status()
         .send()
-        .await;
-    sent.map(drop).map_err(|_| StepFailed)
+        .await
+        .map_err(|_| StepFailed)
+}
+
+fn ended(reply: &Response) -> Result<(), StepFailed> {
+    let done = reply.status().is_success();
+    done.then_some(()).ok_or(StepFailed)
+}
+
+/// A 401 about the access token. One about the refresh token has a `code`: the session is over on
+/// the server, and a refresh would be refused too.
+fn is_expired_access(reply: &Response) -> bool {
+    let said: Value = serde_json::from_slice(reply.body()).unwrap_or_default();
+    reply.status().as_u16() == 401 && said.get("code").is_none()
+}
+
+async fn renew(http: &Http, held: &Credentials) -> Result<Credentials, StepFailed> {
+    let port = http.refresh_port();
+    match port.refresh(held.origin(), held.refresh()).await {
+        RefreshOutcome::Renewed(new) => Ok(Credentials::new(
+            held.origin().clone(),
+            new.access,
+            new.refresh,
+        )),
+        RefreshOutcome::Refused | RefreshOutcome::Untrusted | RefreshOutcome::Transient => {
+            Err(StepFailed)
+        }
+    }
 }

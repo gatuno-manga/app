@@ -110,6 +110,7 @@
         <item quantity="one">%1$d chapter</item>
         <item quantity="other">%1$d chapters</item>
     </plurals>
+    <string name="book_details_sensitive_content">Sensitive content: %1$s</string>
     <string name="book_details_tags">Tags: %1$s</string>
     <string name="book_details_no_chapters">This book has no chapters yet.</string>
     <string name="book_details_no_saved_chapters">No chapters of this book are saved on this device.</string>

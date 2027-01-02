@@ -55,7 +55,7 @@ Kotlin module `android-native/features/authentication` (its Rust crate, when it 
 - The v0.4.1 app supports password-manager autofill and a 'go back' action that pops the route, falling back to `/home`; preserve both when implementing. `/home` is also the post-login destination unless a redirect URL is set.
 - Sign-up password rules: 8+ characters, uppercase, digit, symbol. Sign-in only checks that the password is not empty (`authPasswordError`).
 - Error text uses `color/danger` (about 4.9:1 on `color/app-background`) and also a red field border and message copy, so color is not the only cue.
-- `color/on-primary` on `color/primary` is about 2.5:1 (see `on-primary-dark` in DESIGN.md); it affects the ENTRAR and CRIAR CONTA buttons.
+- `color/on-primary` on `color/primary`, the ENTRAR and CRIAR CONTA buttons, is 4.8:1 or more in every theme since #968.
 - Placeholder and helper text (`color/text-muted`, 12 dp) is about 4.4:1, just below the AA 4.5:1 minimum for normal text. In sign-up the helper line is the only place the password rule is stated.
 - Field outline (`color/border`, translucent) is about 1.3:1 against the background, below the 3:1 guideline for input boundaries; it is a shared token and `App/Atom/Campo/Texto` inherits it.
 
@@ -192,7 +192,7 @@ Kotlin module `android-native/features/authentication` (its Rust crate, when it 
 ### MFA: Accessibility
 - The error text is `color/danger` on `color/app-background`: 4.9:1 Dark, 5.0:1 True-dark, 4.8:1 Slate, 4.5:1 Dracula, 3.5:1 Light. It must be a live region (`semantics { liveRegion }`), so TalkBack announces it; the message wording also carries the cue, not only the color.
 - Disable action label (`color/danger`, outlined button and dialog action): same pairs as above.
-- Unchecked checkbox outline (`color/text-secondary`, 2 dp) against the background: 5.0:1 Dark, 7.1:1 Slate, 4.2:1 Light, 3.6:1 True-dark, 3.0:1 Dracula; all meet the 3:1 non-text guideline, Dracula barely. The checked box is `color/primary` with a `color/on-primary` mark (2.5:1, see `figma-contrast`).
+- Unchecked checkbox outline (`color/text-secondary`, 2 dp) against the background: 5.0:1 Dark, 7.1:1 Slate, 4.2:1 Light, 3.6:1 True-dark, 3.0:1 Dracula; all meet the 3:1 non-text guideline, Dracula barely. The checked box is `color/primary` with a `color/on-primary` mark (4.8:1 or more in every theme since #968).
 - The code field has the one-time-code autofill hint and autofocus on the challenge and on the disable dialog; the setup field accepts digits only. Back is blocked while backup codes are shown (a back handler), with a snackbar telling the person to save them first.
 - Secret and backup codes are selectable text, so they can be copied by long press; two outlined buttons copy or share them.
 

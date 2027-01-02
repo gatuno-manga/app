@@ -82,6 +82,7 @@ internal val Book =
         cover = "https://example.com/covers/1.png",
         authors = listOf(BookDetailsLabel("a1", "Kenji Sato"), BookDetailsLabel("a2", "Aya Mori")),
         tags = listOf(BookDetailsLabel("t1", "Action"), BookDetailsLabel("t2", "Samurai")),
+        sensitiveContent = emptyList(),
         bookType = BookDetailsBookType.MANGA,
         publicationYear = 2021u,
         chapterCount = 120u,
