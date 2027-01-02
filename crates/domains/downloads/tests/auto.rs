@@ -740,11 +740,10 @@ fn the_rule_with_a_chosen_language_the_book_has_none_of_takes_every_one() {
 }
 
 #[test]
-fn the_rule_keeps_the_chosen_language_for_a_list_that_can_be_cut() {
-    let all: Vec<Listed> = (1..=200)
+fn the_rule_takes_every_one_of_a_long_book_with_none_of_the_chosen_language() {
+    let all: Vec<Listed> = (1..=300)
         .map(|number| in_language(number, "pt-BR"))
         .collect();
     let decision = decide(&tracked(Baseline::Taken), &all, &english());
-    assert!(decision.queue.is_empty());
-    assert_eq!(decision.record.len(), 200);
+    assert_eq!(decision.queue.len(), 300);
 }

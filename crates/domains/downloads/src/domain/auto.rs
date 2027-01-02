@@ -50,9 +50,6 @@ pub struct Listed {
     pub language: Option<String>,
 }
 
-/// The most chapters the list of many books gives of one: one that long can be cut.
-const LISTING_CAP: usize = 200;
-
 /// `listed` of the language `chosen` (#1044). Every one when none is chosen, and when not one of
 /// them is of it: a choice the book no longer answers to must not stop its downloads for good.
 #[must_use]
@@ -141,13 +138,13 @@ pub struct Known {
 }
 
 impl Known {
-    /// The language the new chapters of `listed` must be of; none for every one. A list that
-    /// is whole and has none of the chosen language counts as no choice, as in
-    /// [`of_language`]; one that can be cut says nothing of what it lacks.
+    /// The language the new chapters of `listed` must be of; none for every one. A list with
+    /// none of the chosen language counts as no choice, as in [`of_language`]: the check lists
+    /// whole books, so the book has none of it.
     fn chosen_in(&self, listed: &[Listed]) -> Option<&str> {
         let chosen = self.language.as_deref();
         let has = listed.iter().any(|each| is_of(each, chosen));
-        chosen.filter(|_| has || listed.len() >= LISTING_CAP)
+        chosen.filter(|_| has)
     }
 }
 
