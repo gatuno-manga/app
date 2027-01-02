@@ -300,3 +300,26 @@ async fn takes_over_nothing() {
     let wait = std::time::Duration::from_millis(100);
     assert!(tokio::time::timeout(wait, changes.changed()).await.is_err());
 }
+
+scenario!(
+    the_position_of_a_book_falls_through_too,
+    position_falls_through
+);
+async fn position_falls_through() {
+    let world = World::start().await;
+    guest_reads(&world, &[(1, 7)]);
+    assert_eq!(world.reached(), Some(chapter(1)));
+    world.pulled(&[gone(1, 1)], Some(1)).await;
+    assert_eq!(world.reached(), None);
+}
+
+scenario!(
+    the_position_hides_a_guest_row_of_a_deleted_chapter,
+    position_hides_deleted
+);
+async fn position_hides_deleted() {
+    let world = World::start().await;
+    world.pulled(&[gone(1, 1)], Some(1)).await;
+    guest_reads(&world, &[(1, 7)]);
+    assert_eq!(world.reached(), None);
+}

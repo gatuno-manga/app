@@ -20,9 +20,8 @@ use gatuno_testkit::{HttpMock, in_memory_store, signed_in_session};
 use tokio::task::JoinHandle;
 
 use super::common::{
-    PNG, Rig, chapter, download_files, image_chapter, mount, only_client_tasks_and,
-    request_arrived, rig, rig_signed_in, rig_signed_in_under, run, serve, settled, text_chapter,
-    unreachable,
+    PNG, Rig, chapter, download_files, mount, only_client_tasks_and, request_arrived, rig,
+    rig_signed_in, rig_signed_in_under, run, serve, settled, text_chapter, unreachable,
 };
 use super::raw;
 
@@ -256,13 +255,8 @@ fn a_reference_the_open_chapter_does_not_show_asks_nothing() {
         let before = rig.api.requests_without_probe().await.len();
         let hidden = screen.image(&source("hidden.png")).await;
         assert_eq!(hidden, Err(PageError::OutOfRange));
-        mount(&rig, 2, &image_chapter(2, 1)).await;
-        screen.change_chapter(chapter(2));
-        settled(&screen).await;
-        let old = screen.image(&source("shown.png")).await;
-        assert_eq!(old, Err(PageError::OutOfRange));
         let after = rig.api.requests_without_probe().await.len();
-        assert_eq!(after, before + 1, "only chapter 2 was asked for");
+        assert_eq!(after, before);
     });
 }
 
@@ -303,18 +297,16 @@ fn an_answer_that_arrives_after_the_user_or_the_server_changed_is_neither_shown_
 }
 
 #[test]
-fn a_change_of_chapter_or_the_close_ends_a_request_in_flight() {
+fn a_reload_or_the_close_ends_a_request_in_flight() {
     run(async {
         let rig = rig().await;
         let slow = png().set_delay(Duration::from_secs(60));
         serve(&rig.api, &under_chapter("x.png"), slow).await;
-        mount(&rig, 2, &image_chapter(2, 1)).await;
         let screen = Arc::new(open(&rig, &["x.png"]).await);
         let asked = ask(&screen, "x.png");
         request_arrived(&rig.api, &under_chapter("x.png"), 1).await;
-        screen.change_chapter(chapter(2));
+        screen.retry();
         assert_eq!(asked.await.expect("task"), Err(PageError::Superseded));
-        screen.change_chapter(chapter(1));
         settled(&screen).await;
         let again = ask(&screen, "x.png");
         request_arrived(&rig.api, &under_chapter("x.png"), 2).await;
@@ -497,10 +489,12 @@ fn four_images_are_fetched_at_once_and_leaving_the_chapter_releases_the_rest() {
         four.await.expect("four requests");
         tokio::time::sleep(Duration::from_millis(100)).await;
         assert_eq!(requests_at(&host), 4);
-        screen.change_chapter(chapter(2));
+        screen.retry();
         all_superseded(asked).await;
-        settled(&screen).await;
-        screen.image(&source("y.png")).await.expect("a free place");
+        screen.close();
+        let other = rig.reader.open(chapter(2), None);
+        settled(&other).await;
+        other.image(&source("y.png")).await.expect("a free place");
         assert_eq!(requests_at(&host), 4, "no waiting one was sent");
     });
 }

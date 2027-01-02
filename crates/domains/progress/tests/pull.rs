@@ -651,6 +651,23 @@ async fn wakes_on_change() {
     assert_eq!(woken, [true, false, false, true, false]);
 }
 
+/// Pulls one more row and says whether those who show progress were told.
+async fn told_of(world: &World, pulled: Value) -> bool {
+    let mut changes = world.progress.changes();
+    world.pulled(&[pulled], Some(2)).await;
+    let woken = tokio::time::timeout(SOON, changes.changed()).await;
+    woken.is_ok()
+}
+
+scenario!(a_pull_that_stored_rows_moves_the_position, position_moves);
+async fn position_moves() {
+    let world = World::start().await;
+    world.pulled(&[row(1, (3, 10), 1)], Some(1)).await;
+    assert_eq!(world.reached(), Some(chapter(1)));
+    assert!(told_of(&world, row(2, (3, 10), 2)).await);
+    assert_eq!(world.reached(), Some(chapter(2)));
+}
+
 const fn spawnable(_: &impl Send) {}
 
 scenario!(a_pull_can_be_spawned, can_be_spawned);

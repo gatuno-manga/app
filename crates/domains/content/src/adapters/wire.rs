@@ -11,6 +11,11 @@
 //!   `loadListRelations` give a list item its `authors`, `tags` and `sensitiveContent` too, and
 //!   `coverVariants`, which a details answer does not have.
 //!
+//! - `chaptersPerLanguage` (`[{language, count}]` or `null`) is on a list item and on the details.
+//!   `readingProgress` (`{chaptersRead, lastChapter: {id, title, index, languageCode} | null}`)
+//!   is added to a list item for a signed-in user only (`BookListProgressInterceptor`, on
+//!   `GET /books` alone, with a search or ids too); the details never have it.
+//!
 //! A relation the body leaves out is unknown, not empty: the cache keeps what it has.
 
 use gatuno_core::BookId;
@@ -18,6 +23,7 @@ use serde::{Deserialize, Serialize};
 
 use super::body::value_in;
 use super::renditions::{Answered, Rendition, chosen};
+use super::standing::{CountWire, ReadingWire, parsed};
 use crate::domain::{
     Book, BookPage, BookType, CoverMetadata, ListQuery, Named, Relations, Timestamp,
 };
@@ -54,6 +60,8 @@ struct BookWire {
     authors: Option<Vec<NamedWire>>,
     tags: Option<Vec<NamedWire>>,
     sensitive_content: Option<Vec<SensitiveWire>>,
+    chapters_per_language: Option<Vec<CountWire>>,
+    reading_progress: Option<ReadingWire>,
 }
 
 #[derive(Deserialize)]
@@ -177,6 +185,7 @@ fn book(wire: BookWire) -> Option<Book> {
         created_at: wire.created_at.map(Timestamp::new),
         updated_at: wire.updated_at.map(Timestamp::new),
         relations,
+        list_progress: parsed(wire.chapters_per_language, wire.reading_progress),
     })
 }
 

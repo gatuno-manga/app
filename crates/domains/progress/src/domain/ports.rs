@@ -5,13 +5,14 @@ use std::fmt;
 use gatuno_core::{BookId, ChapterId};
 
 use crate::domain::error::{ProgressError, WriteError};
+use crate::domain::position::PositionStore;
 use crate::domain::progress::{ChapterProgress, ChapterRef, ReadMark, Save};
 use crate::domain::pull::Pull;
 use crate::domain::scope::Scope;
 use crate::domain::user::UserKey;
 
 /// The local progress rows and read marks. Every call is local: none reaches the server.
-pub trait ProgressStore: Send + Sync + fmt::Debug {
+pub trait ProgressStore: PositionStore + Send + Sync + fmt::Debug {
     /// Applies the save rules to the row of (scope's user, chapter) and stores the result in one
     /// transaction with the check of the scope: the revision rises and the row is unsynced.
     ///

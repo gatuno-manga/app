@@ -175,6 +175,8 @@ def account() -> None:
     place = {"chapterId": chapter, "bookId": BOOK, "pageIndex": 1, "totalPages": 2, "completed": False}
     as_user("progress-saved", "POST /users/me/reading-progress", place)
     as_user("progress", "GET /users/me/reading-progress")
+    # After the read mark and the saved page: the item of a signed-in reader has `readingProgress`.
+    as_user("books-user", "GET /books?page=1&limit=20&orderBy=title&order=ASC")
     as_user("progress-sync", "POST /users/me/reading-progress/sync", {"progress": [place]})
     as_user("sync-push", "POST /sync/push", {"readingProgress": [place]})
     as_user("sync-pull", "GET /sync/pull")

@@ -355,6 +355,7 @@ fn details_of(book: &BookId, origin: Origin) -> Loaded<Book> {
         created_at: None,
         updated_at: None,
         relations: None,
+        list_progress: gatuno_content::ListProgress::default(),
     };
     Loaded { value, origin }
 }

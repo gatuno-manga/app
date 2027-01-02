@@ -7,7 +7,8 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use gatuno_core::{ServerAddress, UserId};
+use gatuno_content::Content;
+use gatuno_core::{ChapterId, ServerAddress, UserId};
 use gatuno_http::{Config, Http};
 use gatuno_progress::{
     ChapterProgress, HttpSync, Progress, PullAnswer, PullError, PullFuture, Scope, SyncServer,
@@ -105,7 +106,8 @@ impl World {
         let session = Arc::new(session.expect("session"));
         let config = Config::new(Arc::clone(&session), Some(address.clone()), "device-1");
         let http = Arc::new(Http::build(config).expect("client"));
-        let database = Arc::new(in_memory_store(&[Progress::set()]).expect("store"));
+        let database =
+            Arc::new(in_memory_store(&[Content::set(), Progress::set()]).expect("store"));
         Self {
             progress: Progress::build(Arc::clone(&database), Arc::clone(&session)),
             sync: HttpSync::new(http),
@@ -167,6 +169,18 @@ impl World {
             .filter(|each| each.url.path() == "/sync")
             .map(|each| serde_json::from_slice(&each.body).expect("json"))
             .collect()
+    }
+
+    /// The chapter Ada's position in book 1 says she reached.
+    ///
+    /// # Panics
+    /// When the store fails.
+    #[must_use]
+    pub fn reached(&self) -> Option<ChapterId> {
+        let books = [book(1)];
+        let found = self.progress.positions(&user(ADA), &books).expect("store");
+        let position = found.get(&books[0])?;
+        position.chapter.as_ref().map(|each| each.chapter.clone())
     }
 
     /// What Ada reads of a chapter.

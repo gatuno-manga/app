@@ -28,11 +28,11 @@ internal fun readActionOf(details: BookDetailsContent?): ReadAction =
     when (val primary = details?.primary) {
         null -> ReadAction.Pending
         is BookDetailsPrimary.Start ->
-            ReadAction.Read(R.string.book_details_books_start_reading, Destination.Reader(primary.chapterId, 0u))
+            ReadAction.Read(R.string.book_details_books_start_reading, Destination.Reader(primary.chapterId, null))
         is BookDetailsPrimary.Continue ->
             ReadAction.Read(
                 R.string.book_details_books_continue_reading,
-                Destination.Reader(primary.chapterId, primary.page),
+                Destination.Reader(primary.chapterId, null),
             )
         BookDetailsPrimary.Finished -> ReadAction.None
         BookDetailsPrimary.Unavailable ->

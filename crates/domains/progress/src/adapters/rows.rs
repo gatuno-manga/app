@@ -70,7 +70,7 @@ fn signed(value: u64) -> i64 {
 /// The rows of `progress_entries` (as `entry`) that the user `?1` reads: their own, and a guest
 /// row that the first pull could adopt, which is an unsynced one for a chapter where the account
 /// has neither a row nor a deleted one. The guest reads every guest row as their own.
-fn visible() -> String {
+pub(super) fn visible() -> String {
     format!(
         "(entry.user_key = ?1 OR (entry.user_key = '{guest}' AND entry.sync_state = 'unsynced' \
          AND NOT EXISTS (SELECT 1 FROM progress_entries AS own \

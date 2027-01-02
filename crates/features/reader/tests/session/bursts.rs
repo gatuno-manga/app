@@ -10,7 +10,7 @@ use gatuno_progress::{ChapterProgress, Completion, UserKey};
 use gatuno_reader::adapters::StoredReports;
 use gatuno_reader::application::Reporter;
 use gatuno_reader::domain::{
-    Body, ContentType, Loaded, Neighbour, Neighbours, Opened, PageInfo, ProgressLog,
+    Body, ContentType, Loaded, Names, Neighbour, Neighbours, Opened, PageInfo, ProgressLog,
     ProgressWriter, Reached, ReadState, ReportFailure, Source,
 };
 use tokio::runtime::Handle;
@@ -92,6 +92,10 @@ fn twenty_pages() -> Loaded {
         chapter_id: chapter(1),
         book_id: BookId::new(AKIRA).expect("id"),
         title: None,
+        names: Box::new(Names {
+            book_title: None,
+            number: "1".to_owned(),
+        }),
         content_type: ContentType::Image,
         source: Source::Online,
         pages: (0..20).map(page).collect(),

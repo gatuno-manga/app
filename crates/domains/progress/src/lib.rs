@@ -38,6 +38,10 @@
 //! books (`READ-C27`). Only a pull calls the server, so a save succeeds with it unreachable.
 //! Chapters belong to `content`, which stores no `read`, `completed` or page.
 //!
+//! [`Progress::positions`] says how far a user is in many books at once (#952), for the cards and
+//! the book page: the chapter read last and how many are read, of the local rows and of what
+//! `content` cached of the server's answers.
+//!
 //! The tables are the crate's own migration set ([`Progress::set`]); they live in the store
 //! directory, so a server change removes them with no code here, and sign-out keeps them, a
 //! second user seeing none of the first's rows. The crate has no wipe hook and exports nothing
@@ -50,10 +54,10 @@ pub mod domain;
 pub use adapters::{HttpSync, SessionScopes, StoredProgress};
 pub use application::{Cancelled, Changes, Operation, Operations, Progress, Registration};
 pub use domain::{
-    ChapterProgress, ChapterRef, Completion, Merge, ProgressError, ProgressStore, Pull, PullAnswer,
-    PullError, PullFuture, PulledRow, RECENT_BOOKS_LIMIT, ReadMark, RowState, Save, Scope,
-    ScopeSource, Stamp, SyncServer, SyncState, Target, UserKey, WriteError, adopted,
-    counts_as_read, merge,
+    BookPosition, ChapterProgress, ChapterRef, Completion, Merge, PositionStore, ProgressError,
+    ProgressStore, Pull, PullAnswer, PullError, PullFuture, PulledRow, RECENT_BOOKS_LIMIT,
+    ReachedChapter, ReadMark, RowState, Save, Scope, ScopeSource, Stamp, SyncServer, SyncState,
+    Target, UserKey, WriteError, adopted, counts_as_read, merge,
 };
 
 use std::sync::Arc;

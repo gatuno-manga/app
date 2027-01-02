@@ -15,7 +15,7 @@ use crate::domain::{
 /// The local progress rows and read marks, in the store directory.
 #[derive(Debug, Clone)]
 pub struct StoredProgress {
-    database: Arc<Database>,
+    pub(super) database: Arc<Database>,
     scopes: Arc<dyn ScopeSource>,
 }
 
@@ -54,7 +54,7 @@ impl StoredProgress {
     }
 }
 
-fn failed(cause: &rusqlite::Error) -> ProgressError {
+pub(super) fn failed(cause: &rusqlite::Error) -> ProgressError {
     tracing::warn!(%cause, "the progress store failed");
     ProgressError
 }

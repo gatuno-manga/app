@@ -49,6 +49,22 @@ fn a_guest_opens_an_image_chapter_with_its_pages_and_their_metadata() {
     });
 }
 
+/// The top bar names the book and, for a chapter with no title, the chapter by its number.
+#[test]
+fn an_opened_chapter_says_its_number_and_the_saved_title_of_its_book() {
+    run(async {
+        let rig = rig().await;
+        mount_images(&rig, 1, 1).await;
+        let screen = rig.reader.open(chapter(1), None);
+        let state = settled(&screen).await;
+        let opened = loaded(&state);
+        let book = gatuno_core::BookId::new(AKIRA).expect("id");
+        let saved = rig.content.book(&book).expect("store").expect("cached");
+        assert_eq!(opened.names.book_title, Some(saved.title));
+        assert_eq!(opened.names.number, "1");
+    });
+}
+
 #[test]
 fn a_new_subscriber_sees_the_current_state_at_once() {
     run(async {
@@ -189,65 +205,20 @@ fn offline_a_cached_text_chapter_still_opens() {
 }
 
 #[test]
-fn the_change_chapter_command_loads_another_chapter_in_the_same_object() {
-    run(async {
-        let rig = rig().await;
-        mount_images(&rig, 1, 3).await;
-        let hold = mount_images_held(&rig, 2, 5).await;
-        let screen = rig.reader.open(chapter(1), Some(2));
-        assert_eq!(loaded(&settled(&screen).await).start_page, 2);
-        screen.change_chapter(chapter(2));
-        assert_eq!(screen.state(), Shown::Loading, "fresh state");
-        drop(hold);
-        let state = settled(&screen).await;
-        assert_eq!(loaded(&state).chapter_id, chapter(2));
-        assert_eq!(loaded(&state).start_page, 0);
-        assert_eq!(loaded(&state).pages.len(), 5);
-        // The pages are the new chapter's.
-        assert!(screen.page(4).await.is_ok());
-        assert_eq!(screen.page(5).await, Err(PageError::OutOfRange));
-    });
-}
-
-#[test]
-fn a_chapter_that_was_replaced_while_loading_does_not_publish() {
-    run(async {
-        let rig = rig().await;
-        let slow = ResponseTemplate::new(200)
-            .set_delay(Duration::from_secs(30))
-            .set_body_json(super::common::image_chapter(1, 1));
-        let route = format!("/chapters/{}", chapter(1).as_str());
-        serve(&rig.api, &route, slow).await;
-        mount_images(&rig, 2, 2).await;
-        let screen = rig.reader.open(chapter(1), None);
-        request_arrived(&rig.api, &route, 1).await;
-        screen.change_chapter(chapter(2));
-        let state = settled(&screen).await;
-        assert_eq!(loaded(&state).chapter_id, chapter(2));
-        // The first load is aborted, not left to answer 30 seconds later: what stays is the
-        // live task of an open chapter.
-        only_client_tasks_and(1).await;
-        assert_eq!(loaded(&screen.state()).chapter_id, chapter(2));
-        assert_eq!(page_requests(&rig.api).await, 0);
-    });
-}
-
-#[test]
-fn a_chapter_change_answers_a_page_in_flight_as_superseded_and_a_close_as_closed() {
+fn a_reload_answers_a_page_in_flight_as_superseded_and_a_close_as_closed() {
     run(async {
         let rig = rig().await;
         let slow = ResponseTemplate::new(200)
             .set_delay(Duration::from_secs(5))
             .set_body_raw(super::common::PNG.to_vec(), "image/png");
         mount(&rig, 1, &super::common::image_chapter(1, 1)).await;
-        mount_images(&rig, 2, 1).await;
         serve(&rig.api, "/pages/1-0.png", slow).await;
         let screen = Arc::new(rig.reader.open(chapter(1), None));
         settled(&screen).await;
         let asking = Arc::clone(&screen);
         let request = ask(asking, 0);
         request_arrived(&rig.api, "/pages/", 1).await;
-        screen.change_chapter(chapter(2));
+        screen.retry();
         assert_eq!(request.await.expect("joined"), Err(PageError::Superseded));
         settled(&screen).await;
         screen.close();
@@ -260,14 +231,12 @@ fn closing_ends_the_session_and_every_command_after_it_does_nothing() {
     run(async {
         let rig = rig().await;
         mount_images(&rig, 1, 2).await;
-        mount_images(&rig, 2, 2).await;
         let screen = rig.reader.open(chapter(1), None);
         let before = settled(&screen).await;
         screen.close();
         assert_eq!(screen.page(0).await, Err(PageError::Closed));
-        screen.change_chapter(chapter(2));
         screen.retry();
-        // A retry or a change would set `Loading` at once: the state is what it was.
+        // A retry would set `Loading` at once: the state is what it was.
         assert_eq!(screen.state(), before, "no load started");
         assert_eq!(page_requests(&rig.api).await, 0);
         screen.report_page_undecodable(0).await;
