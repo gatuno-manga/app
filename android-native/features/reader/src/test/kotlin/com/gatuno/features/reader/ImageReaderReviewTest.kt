@@ -127,7 +127,7 @@ class ImageReaderReviewTest {
             harness.fileOf(it.toInt())
         }
         val restoration = StateRestorationTester(rule)
-        harness.chapter = harness.chapterOf(19, startPage = 3, told = tall)
+        harness.chapter = harness.chapterOf(19, startPage = 3, told = null)
         restoration.setContent { harness.Content() }
         harness.settle()
         harness.scroll(4_300)
@@ -137,14 +137,27 @@ class ImageReaderReviewTest {
         // The new object opens at the page that was saved, and no file is there yet.
         val arrival = CompletableDeferred<Unit>()
         gate = arrival
-        harness.reborn = harness.chapterOf(19, startPage = reports.last(), told = tall)
+        harness.reborn = harness.chapterOf(19, startPage = reports.last(), told = null)
         restoration.emulateSavedInstanceStateRestore()
         harness.settle()
         rule.runOnUiThread { arrival.complete(Unit) }
         harness.settle()
 
-        assertEquals(before, top(4), 1f)
+        // The point goes through placeholders a fifth as tall, which costs a pixel or two.
+        assertEquals(before, top(4), 5f)
         assertEquals(reports, harness.reported)
+    }
+
+    @Test
+    fun a_page_whose_size_was_told_has_its_parts_before_its_file() {
+        harness.screen.pageAnswer = { awaitCancellation() }
+
+        opened(startPage = 0, pages = 2, told = Size(800, 15_000))
+
+        // The second part of the first page is on the screen's list already.
+        val items = rule.onAllNodes(hasTestTag(pageTag(0)), useUnmergedTree = true)
+        harness.scroll(900)
+        items.assertCountEquals(2)
     }
 
     @Test
@@ -279,6 +292,29 @@ class ImageReaderReviewTest {
             move()
             up(2)
             updatePointerBy(0, Offset(0f, -1f))
+            move()
+        }
+        harness.settle()
+
+        assertEquals(before, top(5), 2f)
+    }
+
+    @Test
+    fun a_third_finger_that_stays_down_does_not_move_the_pages_either() {
+        opened()
+        harness.list.performTouchInput {
+            down(0, Offset(150f, 400f))
+            down(1, Offset(250f, 400f))
+            updatePointerBy(0, Offset(0f, -1f))
+            updatePointerBy(1, Offset(0f, -1f))
+            move()
+        }
+        harness.settle()
+        val before = top(5)
+
+        harness.list.performTouchInput {
+            down(2, Offset(380f, 780f))
+            updatePointerBy(2, Offset(0f, -1f))
             move()
         }
         harness.settle()
