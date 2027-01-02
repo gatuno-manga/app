@@ -11,13 +11,19 @@ import com.gatuno.core.ffi.Standing
 import com.gatuno.core.ffi.StartDestination
 import kotlinx.coroutines.flow.combine
 
-/** What the shell does when the state of the app crate says so: cases (c) and (d) of #551. */
+/**
+ * What the shell does when the state of the app crate says so: cases (c) and (d) of #551; and it opens what
+ * the system asks for in [requests], which is null while that has to wait.
+ */
 @Composable
 internal fun ShellEffects(
     shell: ShellController,
     state: NavigationState,
+    requests: OpenRequests?,
 ) {
     StartEffects(shell, state.start)
+    // Not before the first server is set: there is nothing to show.
+    if (requests != null && state.start != StartDestination.WELCOME) OpenRequested(shell, requests)
     val standing = state.standing
     // Case (c): signed out removes signed-in-only destinations, also from a restored stack.
     // The removal runs again each time a stack changes, because a restored stack is set late.

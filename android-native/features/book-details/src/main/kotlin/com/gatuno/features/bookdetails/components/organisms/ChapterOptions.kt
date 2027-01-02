@@ -35,15 +35,15 @@ import com.gatuno.designsystem.components.atoms.AppOutlinedButton
 import com.gatuno.designsystem.components.atoms.AppOutlinedButtonTone
 import com.gatuno.designsystem.components.atoms.ButtonLabel
 import com.gatuno.designsystem.components.organisms.AppBottomSheet
+import com.gatuno.designsystem.download.message
+import com.gatuno.designsystem.download.sizeText
 import com.gatuno.designsystem.theme.GatunoSpacing
 import com.gatuno.features.bookdetails.DownloadsShown
 import com.gatuno.features.bookdetails.R
 import com.gatuno.features.bookdetails.components.molecules.QUIET_ALPHA
 import com.gatuno.features.bookdetails.heading
 import com.gatuno.features.bookdetails.line
-import com.gatuno.features.bookdetails.message
 import com.gatuno.features.bookdetails.rememberDownload
-import com.gatuno.features.bookdetails.sizeText
 
 private val StateIcon = 24.dp
 

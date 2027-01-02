@@ -10,7 +10,7 @@ use super::owner::Shelf;
 use super::standing::{keep_list_progress, of_row};
 use super::wire::{cover_of, cover_text};
 use crate::domain::{
-    Book, BookPage, BookType, CoverMetadata, ListQuery, Named, Relations, Timestamp,
+    Book, BookFace, BookPage, BookType, CoverMetadata, ListQuery, Named, Relations, Timestamp,
 };
 
 const UPSERT: &str = "INSERT INTO content_books (owner, id, title, description, cover, cover_metadata, \
@@ -28,6 +28,30 @@ const UPSERT: &str = "INSERT INTO content_books (owner, id, title, description, 
      publication = excluded.publication, total_chapters = excluded.total_chapters, \
      created_at = excluded.created_at, updated_at = excluded.updated_at, \
      cached_at = excluded.cached_at, last_accessed_at = excluded.last_accessed_at";
+
+/// `?2` is a JSON array of ids, so that one statement serves any number of them.
+const FACES: &str = "SELECT id, title, NULLIF(cover, ''), total_chapters FROM content_books \
+     WHERE owner = ?1 AND id IN (SELECT value FROM json_each(?2))";
+
+/// What a list shows of each of `books` the owner has. It does not read their relations.
+pub(super) fn faces(shelf: Shelf<'_>, books: &[BookId]) -> rusqlite::Result<Vec<BookFace>> {
+    let ids: Vec<&str> = books.iter().map(BookId::as_str).collect();
+    let wanted = serde_json::Value::from(ids).to_string();
+    let mut statement = shelf.connection.prepare_cached(FACES)?;
+    let found = statement.query_map((shelf.owner, wanted), face)?;
+    found.filter_map(Result::transpose).collect()
+}
+
+fn face(row: &Row<'_>) -> rusqlite::Result<Option<BookFace>> {
+    let (title, cover, total_chapters) = (row.get(1)?, row.get(2)?, row.get(3)?);
+    let book = BookId::new(&row.get::<_, String>(0)?).ok();
+    Ok(book.map(|book_id| BookFace {
+        book_id,
+        title,
+        cover,
+        total_chapters,
+    }))
+}
 
 const COLUMNS: &str = "id, title, description, cover, cover_metadata, type, publication, \
      total_chapters, created_at, updated_at, relations_known, chapters_per_language, \

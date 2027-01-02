@@ -384,6 +384,10 @@ object ChapterIcons {
 /** Lucide `pause` and `play` (ISC) at 10 dp in a ring, with a stroke of 1.5 dp there. */
 private const val RING_STROKE = 3.6f
 
+/** The two bars of Lucide `pause`. */
+private const val PAUSE_RIGHT = "M15 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"
+private const val PAUSE_LEFT = "M7 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"
+
 /** The Lucide glyphs (ISC) of the download of a chapter: one for each state. */
 object DownloadIcons {
     val Download: ImageVector get() = DownloadIcon
@@ -408,11 +412,61 @@ object DownloadIcons {
     val Pause: ImageVector =
         lucide(
             "Pause",
-            "M15 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-2a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
-            "M7 4h2a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z",
+            PAUSE_RIGHT,
+            PAUSE_LEFT,
             stroke = RING_STROKE,
         )
 
     /** Lucide `play`, in a ring. */
     val Resume: ImageVector = lucide("Play", "m6 3 14 9-14 9V3z", stroke = RING_STROKE)
+}
+
+/** The Lucide glyphs (ISC) of the downloads of a book or of all, at their own size. */
+object DownloadActionIcons {
+    val Open: ImageVector get() = BookOpenIcon
+
+    /** Lucide `ellipsis-vertical`. */
+    val More: ImageVector =
+        lucide(
+            "EllipsisVertical",
+            "M13 12a1 1 0 1 1-2 0a1 1 0 0 1 2 0z",
+            "M13 5a1 1 0 1 1-2 0a1 1 0 0 1 2 0z",
+            "M13 19a1 1 0 1 1-2 0a1 1 0 0 1 2 0z",
+        )
+
+    /** Lucide `pause`. */
+    val Pause: ImageVector = lucide("Pause", PAUSE_RIGHT, PAUSE_LEFT)
+
+    /** Lucide `play`. */
+    val Resume: ImageVector = lucide("Play", "m6 3 14 9-14 9V3z")
+
+    /** Lucide `refresh-ccw`. */
+    val Retry: ImageVector =
+        lucide(
+            "RefreshCcw",
+            "M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8",
+            "M3 3v5h5",
+            "M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16",
+            "M16 16h5v5",
+        )
+
+    /** Lucide `trash-2`. */
+    val Delete: ImageVector =
+        lucide(
+            "Trash2",
+            "M3 6h18",
+            "M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6",
+            "M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2",
+            "M10 11v6",
+            "M14 11v6",
+        )
+
+    /** Lucide `triangle-alert`, for little space. */
+    val Warning: ImageVector =
+        lucide(
+            "TriangleAlert",
+            "m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3",
+            "M12 9v4",
+            "M12 17h.01",
+        )
 }

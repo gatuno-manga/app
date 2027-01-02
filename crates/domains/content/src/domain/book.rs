@@ -105,6 +105,19 @@ pub struct Relations {
     pub sensitive_content: Vec<String>,
 }
 
+/// What a row of a list shows of a book, for a caller that lists many (#986).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BookFace {
+    /// The id.
+    pub book_id: BookId,
+    /// The title, in the language the server chose.
+    pub title: String,
+    /// The URL of the one cover file of the book, `None` when it has none.
+    pub cover: Option<String>,
+    /// How many chapters the book has, as the server last said.
+    pub total_chapters: Option<u32>,
+}
+
 /// A book.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Book {
@@ -135,4 +148,15 @@ pub struct Book {
     pub relations: Option<Relations>,
     /// What the server said of reading the book (#952). `progress` makes the position of it.
     pub list_progress: ListProgress,
+}
+
+impl From<Book> for BookFace {
+    fn from(book: Book) -> Self {
+        Self {
+            book_id: book.book_id,
+            title: book.title,
+            cover: book.cover,
+            total_chapters: book.total_chapters,
+        }
+    }
 }

@@ -13,7 +13,9 @@ mod query;
 mod scan_group;
 mod standing;
 
-pub use crate::domain::book::{Book, BookType, CoverMetadata, Named, Relations, Timestamp};
+pub use crate::domain::book::{
+    Book, BookFace, BookType, CoverMetadata, Named, Relations, Timestamp,
+};
 pub use crate::domain::chapter::{
     CHAPTER_PAGE_LIMIT, Chapter, ChapterContent, ChapterKind, ChapterPage, ChapterQuery,
     DocumentFormat, ImageMetadata, Manifest, Neighbours, PageImage, ScrapingStatus, ServerRead,
