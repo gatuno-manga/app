@@ -1,6 +1,6 @@
 package com.gatuno.core.ids
 
-/** The target of a link in a text chapter: an `http` or `https` URL checked and normalised by the Rust core. */
+/** A link the Rust core checked: an `http` or `https` URL with a host and no user name in it. */
 @JvmInline
 value class LinkTarget(
     val value: String,
