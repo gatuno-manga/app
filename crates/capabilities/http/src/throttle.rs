@@ -6,7 +6,7 @@
 //! refuses everything until its window ends.
 
 use std::slice::Iter;
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
 
 use http::header::{DATE, RETRY_AFTER};
@@ -17,7 +17,7 @@ use tokio::time::Instant;
 use url::Url;
 
 use crate::constants::{
-    MAX_THROTTLE_WAIT, THROTTLE_BACKOFF, THROTTLE_GAP, THROTTLE_PLACES, endpoint,
+    MAX_NAMED_WAIT, THROTTLE_BACKOFF, THROTTLE_BUDGET, THROTTLE_GAP, THROTTLE_PLACES, endpoint,
 };
 
 /// Where the wait is. The throttler of the api puts the name of the limit that was passed in the
@@ -52,7 +52,7 @@ fn is_sent_once(url: &Url) -> bool {
 }
 
 /// The longest wait the headers name. A value that is neither seconds nor a date still to come
-/// counts as absent.
+/// counts as absent, and one over [`MAX_NAMED_WAIT`] as that.
 #[must_use]
 pub fn wait_named(headers: &HeaderMap) -> Option<Duration> {
     WAIT_HEADERS
@@ -60,14 +60,18 @@ pub fn wait_named(headers: &HeaderMap) -> Option<Duration> {
         .flat_map(|name| headers.get_all(name))
         .filter_map(|value| wait_in(value, headers))
         .max()
+        .map(|wait| wait.min(MAX_NAMED_WAIT))
 }
 
 fn wait_in(value: &HeaderValue, headers: &HeaderMap) -> Option<Duration> {
     let text = value.to_str().ok()?.trim();
-    text.parse()
-        .map(Duration::from_secs)
-        .ok()
-        .or_else(|| wait_until(text, headers))
+    seconds_in(text).or_else(|| wait_until(text, headers))
+}
+
+/// A number too large for the type is a very long wait, not an absent one.
+fn seconds_in(text: &str) -> Option<Duration> {
+    let digits = !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    digits.then(|| Duration::from_secs(text.parse().unwrap_or(u64::MAX)))
 }
 
 /// The time to a date, by the clock of the server when the answer has its `Date`: the clock of
@@ -106,6 +110,8 @@ pub fn is_throttled(body: &[u8]) -> bool {
 #[derive(Debug)]
 pub struct Patience {
     steps: Iter<'static, Duration>,
+    /// The time its waits may still take together.
+    budget: Duration,
     /// When the deadline of the request passes.
     ends: Option<Instant>,
 }
@@ -118,17 +124,25 @@ impl Patience {
         let steps = THROTTLE_BACKOFF.get(..).filter(|_| !once);
         Self {
             steps: steps.unwrap_or_default().iter(),
+            budget: THROTTLE_BUDGET,
             ends: deadline.and_then(|total| Instant::now().checked_add(total)),
         }
     }
 
-    /// When a throttled request is sent again. `None` when it is given up: no repeat is left, the
-    /// wait is too long, or it would end after the deadline.
-    pub fn next_turn(&mut self, named: Option<Duration>, turns: &Turns) -> Option<Instant> {
+    /// The turn at which a throttled request is sent again. `None` when it is given up: no repeat
+    /// is left, or the turn is past what is left of the budget or past the deadline.
+    pub fn next_turn<'line>(
+        &mut self,
+        named: Option<Duration>,
+        turns: &'line Turns,
+    ) -> Option<Turn<'line>> {
         let step = self.steps.next()?;
-        let wait = Some(named.unwrap_or(*step)).filter(|wait| *wait <= MAX_THROTTLE_WAIT)?;
-        let turn = turns.take(Instant::now().checked_add(wait)?);
-        self.ends.is_none_or(|ends| turn < ends).then_some(turn)
+        let now = Instant::now();
+        let turn = turns.take(now.checked_add(named.unwrap_or(*step))?);
+        let left = self.budget.checked_sub(turn.moment.duration_since(now))?;
+        let in_time = self.ends.is_none_or(|ends| turn.moment < ends);
+        self.budget = left;
+        in_time.then_some(turn)
     }
 }
 
@@ -137,21 +151,56 @@ impl Patience {
 #[derive(Debug, Default)]
 pub struct Turns(Mutex<Vec<Instant>>);
 
+/// The place of one waiting request in the line. Dropping it gives the place back, so a request
+/// holds it exactly as long as it waits, however the wait ends.
+#[derive(Debug)]
+pub struct Turn<'line> {
+    line: &'line Turns,
+    moment: Instant,
+}
+
+impl Turn<'_> {
+    /// When the request is sent.
+    #[must_use]
+    pub const fn moment(&self) -> Instant {
+        self.moment
+    }
+}
+
+impl Drop for Turn<'_> {
+    fn drop(&mut self) {
+        let mut taken = self.line.lock();
+        let place = taken.iter().position(|other| *other == self.moment);
+        let _freed = place.map(|place| taken.swap_remove(place));
+        drop(taken);
+    }
+}
+
 impl Turns {
+    fn lock(&self) -> MutexGuard<'_, Vec<Instant>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// The first moment from `due` on that no other request has, in steps of [`THROTTLE_GAP`].
     /// With every place taken it is the one fewest have, so the line adds a bounded time.
-    fn take(&self, due: Instant) -> Instant {
-        let now = Instant::now();
-        let mut taken = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        taken.retain(|turn| *turn >= now);
-        let turn = (0..THROTTLE_PLACES)
+    fn take(&self, due: Instant) -> Turn<'_> {
+        let mut taken = self.lock();
+        let moment = (0..THROTTLE_PLACES)
             .filter_map(|place| due.checked_add(THROTTLE_GAP.saturating_mul(place)))
-            .min_by_key(|place| taken.iter().filter(|turn| is_close(**turn, *place)).count())
+            .min_by_key(|place| crowd_at(&taken, *place))
             .unwrap_or(due);
-        taken.push(turn);
+        taken.push(moment);
         drop(taken);
-        turn
+        Turn { line: self, moment }
     }
+}
+
+/// How many of `taken` are less than a gap away from `place`.
+fn crowd_at(taken: &[Instant], place: Instant) -> usize {
+    taken
+        .iter()
+        .filter(|other| is_close(**other, place))
+        .count()
 }
 
 fn is_close(one: Instant, other: Instant) -> bool {

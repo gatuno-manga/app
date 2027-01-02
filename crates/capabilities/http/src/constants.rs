@@ -27,8 +27,11 @@ pub const THROTTLE_BACKOFF: [Duration; 3] = [
     Duration::from_secs(2),
     Duration::from_secs(4),
 ];
-/// The longest wait an answer may ask for. A request that must wait longer fails at once.
-pub const MAX_THROTTLE_WAIT: Duration = Duration::from_secs(10);
+/// The time all the waits of one request may take together, its places in the line included. A
+/// wait that would pass it is not made, and the request fails at once.
+pub const THROTTLE_BUDGET: Duration = Duration::from_secs(10);
+/// The longest wait a failure reports, whatever the answer names.
+pub const MAX_NAMED_WAIT: Duration = Duration::from_hours(24);
 /// The time between two throttled requests that come back: 3 in a second, the limit of a guest.
 pub const THROTTLE_GAP: Duration = Duration::from_millis(350);
 /// The places in the line of the throttled requests, so the line adds 3.15 s to a wait at most.

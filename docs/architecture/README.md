@@ -262,17 +262,21 @@ Notes on the table:
   or a GraphQL 200 whose error names `ThrottlerException`, before the route
   runs, so nothing was done and the request is sent again: after the longest
   `Retry-After` of the answer (also `Retry-After-short`, `-medium` and `-long`;
-  seconds or a date), else after 1, 2 and 4 s, three times at most. A wait over
-  10 s is not made: the request fails at once and the failure carries the wait,
-  for a caller that can hold (`downloads`, #945). Sign-in, sign-up, MFA and the
-  token refresh keep their own rule, and a GraphQL mutation and a streamed body
-  (`send_stream`) are not repeated. Requests refused together come back 350 ms
-  apart, in 10 places, which adds 3.15 s to a wait at most. A wait that would
-  end after the deadline of the request is not made either. Behind a redirect
-  only the refused hop is sent again. A 429 changes nothing in the
+  seconds or a date), else after 1, 2 and 4 s, three times at most. All the
+  waits of one request take 10 s together at most, its place in the line (below)
+  included. A wait that would pass that is not made: the request fails at once
+  and the failure carries the wait the server named, a day at most, for a caller
+  that can hold (`downloads`, #945, which has its own longer patience). Sign-in,
+  sign-up, MFA and the token refresh keep their own rule, and a GraphQL mutation
+  and a streamed body (`send_stream`) are not repeated. Requests refused together come back 350 ms
+  apart, in 10 places, which adds 3.15 s to a wait at most; a request that stops
+  waiting gives its place back. A wait that would end after the deadline of the
+  request is not made either. Behind a redirect only the refused hop is sent again. A 429 changes nothing in the
   reachability, also as the answer to a probe. The numbers are
-  `THROTTLE_BACKOFF`, `MAX_THROTTLE_WAIT`, `THROTTLE_GAP` and
-  `THROTTLE_PLACES` in `constants.rs`.
+  `THROTTLE_BACKOFF`, `THROTTLE_BUDGET`, `THROTTLE_GAP`, `THROTTLE_PLACES` and
+  `MAX_NAMED_WAIT` in `constants.rs`. A write that waits can be overtaken by a newer one. Whoever sends saves of one
+  thing, such as the flush of the progress (#487), sends them one at a time or
+  drops the older one.
 - **`http`** tells "no access" apart (#946): a 403 is an `ErrorCode` of its own
   and not "validation". The api lets a guest use the book and chapter routes,
   so an expired token is answered there as a guest's, with a 403 and not a 401.
@@ -2444,8 +2448,9 @@ from a numbered decision of #331 or from the list above, they are current.
    one it leaves. Amends d43 and d52. See [Progress sync](#progress-sync).
 2. **Push and pull are one request**, 10 s after the last change or at once on a
    chapter change, a close and the background (#487, #568).
-3. **One rule for "too many requests"**, in `http`; downloads hold and spend no
-   try (#944, #945). See [Tiers and crates](#tiers-and-crates).
+3. **One rule for "too many requests"**, in `http`: three repeats and 10 s of
+   waiting in all for one request; downloads hold and spend no try (#944, #945).
+   See [Tiers and crates](#tiers-and-crates).
 4. **The server's cursor**, its deleted rows, its result per row and its three
    live messages replace `syncedAt` and the status codes (#548, #487, #549).
 5. **One cover file per book, 600 px wide** (#947). See [Images](#images).
@@ -2473,8 +2478,9 @@ from a numbered decision of #331 or from the list above, they are current.
 
 Defaults of this list that the author may change: a deleted row of the account
 counts as a row for a guest's progress; the cover width; 5 refusals of a read
-mark; 100 marks per request; 5 s for the position of another device; no wait
-over 10 s for a 429; a push at least once per minute of reading without a pause.
+mark; 100 marks per request; 5 s for the position of another device; 10 s of
+waiting in all for a request that gets a 429; a push at least once per minute of
+reading without a pause.
 
 ## Open questions
 

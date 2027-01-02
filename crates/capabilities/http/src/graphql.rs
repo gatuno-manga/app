@@ -44,9 +44,10 @@ impl Http {
     /// Sends a GraphQL operation with its variables and returns the `data` of the answer.
     ///
     /// The call is a `POST` to [`endpoint::GRAPHQL`] and fails like any other request of the
-    /// client. An answer with an error of the throttler is a 429, whatever its status: a query is
-    /// sent again by the rule of every request, a mutation is not. On top of that, a 2xx answer is a failure when it lists errors, also beside a
-    /// part of the data, and when it is not a GraphQL answer holding the data asked for. A
+    /// client. A 2xx answer that lists an error of the throttler is handled as a 429: a query is
+    /// sent again by the rule of every request, and it ends as [`HttpError::Status`] 429. A
+    /// mutation is sent once. On top of that, a 2xx answer is a failure when it lists errors, also
+    /// beside a part of the data, and when it is not a GraphQL answer holding the data asked for. A
     /// `data` of `null` without errors is a result only for a `T` that accepts `null`, such as
     /// an `Option`; an answer with no `data` member never is.
     ///
@@ -146,7 +147,7 @@ fn skip_ignored(document: &str) -> &str {
     let text = document.trim_start_matches(is_ignored);
     text.strip_prefix('#').map_or(text, |comment| {
         comment
-            .split_once('\n')
+            .split_once(['\n', '\r'])
             .map_or("", |(_, rest)| skip_ignored(rest))
     })
 }

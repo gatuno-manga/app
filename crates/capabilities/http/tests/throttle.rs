@@ -14,7 +14,7 @@ use gatuno_http::constants::{RECEIVE_TIMEOUT, THROTTLE_GAP, THROTTLE_PLACES};
 use gatuno_http::{
     Config, Http, HttpError, Reachability, ReplyFuture, SentRequest, WireResponse, endpoint,
 };
-use gatuno_session::{Session, TestAuth};
+use gatuno_session::{Credentials, Session, TestAuth, Token};
 use gatuno_testkit::time::{Instant, sleep, timeout};
 use gatuno_testkit::{FakeSecretStore, block_on_paused};
 use http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
@@ -23,9 +23,14 @@ use serde_json::{Value, json};
 const USER: &str = "123e4567-e89b-12d3-a456-426614174000";
 const SERVER: &str = "https://gatuno.example";
 const HEALTH: &str = "/health/liveness";
+/// An access token of `USER` with a role, which the session did not have.
+const WITH_ROLE: &str = "eyJhbGciOiJub25lIn0.eyJzdWIiOiIxMjNlNDU2Ny1lODliLTEyZDMtYTQ1Ni00MjY2MTQxNzQwMDAiLCJyb2xlcyI6WyJhZG1pbiJdLCJleHAiOjQwMDAwMDAwMDF9.sig";
 const NOW: &str = "Sat, 02 Jan 2027 10:00:00 GMT";
 /// The answer of the api's throttler to a GraphQL call.
 const THROTTLED: &str = r#"{"errors":[{"message":"ThrottlerException: Too Many Requests","path":["books"],"extensions":{"code":"INTERNAL_SERVER_ERROR"}}],"data":{"books":null}}"#;
+
+/// The throttler refused one field of the root, and another field failed before it.
+const SECOND: &str = r#"{"errors":[{"message":"Not found"},{"message":"ThrottlerException: Too Many Requests"}],"data":null}"#;
 
 type Headers = &'static [(&'static str, &'static str)];
 
@@ -169,7 +174,9 @@ fn each_form_of_the_header_names_the_wait() {
     ];
     for (headers, wait) in forms {
         let (times, failure) = run(refused_with(headers));
-        let wanted = secs(&[0, wait, wait * 2, wait * 3]);
+        // Three repeats at most, and 10 s of waiting in all.
+        let made = (0..=3).map(|nth| wait * nth).filter(|due| *due <= 10);
+        let wanted = secs(&made.collect::<Vec<_>>());
         assert_eq!(times, wanted, "{headers:?}");
         assert_eq!(failure, Some(too_many(Some(wait))), "{headers:?}");
     }
@@ -206,13 +213,17 @@ fn a_date_without_the_time_of_the_server_is_read_by_the_clock_of_the_device() {
     else {
         panic!("{failure:?}");
     };
-    assert!(wait > Duration::from_hours(24));
+    // A day is the most a failure reports.
+    assert_eq!(wait, Duration::from_hours(24));
 }
 
 #[test]
-fn a_wait_of_10_s_is_made_and_one_of_11_s_fails_at_once_with_the_wait() {
+fn waits_of_10_s_in_all_are_made_and_one_of_11_s_fails_at_once_with_the_wait() {
     let (made, _) = run(refused_with(&[("retry-after-medium", "10")]));
-    assert_eq!(made, secs(&[0, 10, 20, 30]));
+    assert_eq!(made, secs(&[0, 10]));
+    let (two, failure) = run(refused_with(&[("retry-after-medium", "4")]));
+    assert_eq!(two, secs(&[0, 4, 8]));
+    assert_eq!(failure, Some(too_many(Some(4))));
     let (longer, failure) = run(refused_with(&[("retry-after-long", "11")]));
     assert_eq!(longer, secs(&[0]));
     assert_eq!(failure, Some(too_many(Some(11))));
@@ -395,6 +406,7 @@ fn a_throttled_query_is_sent_again_and_ends_as_too_many_requests() {
     let documents = [
         "query Books { books { id } }",
         "{ books { id } }",
+        "# a comment ends here\rquery Books { books { id } }",
         "query($id: ID!) { book(id: $id) { id } }",
         "\n  # mutation\n, query Books { books { id } }",
     ];
@@ -412,6 +424,7 @@ fn a_throttled_document_that_may_change_data_is_sent_once() {
         "# query\nmutation { like(id: 1) }",
         "fragment F on Book { id } mutation { like(id: 1) { ...F } }",
         "# only a comment",
+        "# a comment ends here\rmutation { like(id: 1) }",
     ];
     for document in documents {
         let (sent, failure) = run(throttled_call(document));
@@ -502,5 +515,197 @@ fn a_throttled_probe_does_not_report_a_server_away() {
         sleep(RECEIVE_TIMEOUT).await;
         assert_eq!(app.seen.times(HEALTH).len(), 1);
         assert_eq!(app.http.reachability().current(), Reachability::Reachable);
+    });
+}
+
+/// When a request refused with a wait of 3 s comes back after `before` has run.
+async fn comes_back_after(app: &App, before: impl Future<Output = ()>) -> Duration {
+    before.await;
+    let asked = app.seen.start.elapsed();
+    app.http.get("/live").send().await.expect("answered");
+    let times = app.seen.times("/live");
+    times.last().expect("sent").saturating_sub(asked)
+}
+
+/// `/live` is throttled once, every other route always.
+fn one_live_route(sent: &SentRequest, before: usize) -> WireResponse {
+    if sent.url.path() == "/live" && before > 0 {
+        fine()
+    } else {
+        limited(&[("retry-after", "3")])
+    }
+}
+
+async fn leave_after_1_s(http: Arc<Http>) {
+    let left = timeout(Duration::from_secs(1), ask_for(http, None)).await;
+    left.expect_err("still waiting");
+}
+
+/// Sends `/gone` nine times at once and leaves each after a second.
+async fn nine_leave(http: Arc<Http>) {
+    join_nine(|| tokio::spawn(leave_after_1_s(Arc::clone(&http)))).await;
+}
+
+/// Sends `/gone` nine times at once with a deadline that ends before the wait.
+async fn nine_are_out_of_time(http: Arc<Http>) {
+    let total = Some(Duration::from_secs(2));
+    join_nine(|| tokio::spawn(ask_for(Arc::clone(&http), total))).await;
+}
+
+async fn join_nine<T>(start: impl Fn() -> tokio::task::JoinHandle<T>) {
+    let tasks: Vec<_> = (0..9).map(|_| start()).collect();
+    for task in tasks {
+        task.await.expect("joined");
+    }
+}
+
+async fn ask_for(http: Arc<Http>, deadline: Option<Duration>) {
+    let request = http.get("/gone");
+    let request = match deadline {
+        Some(total) => request.deadline(total),
+        None => request,
+    };
+    request.send().await.expect_err("refused");
+}
+
+#[test]
+fn callers_that_left_give_their_places_back() {
+    run(async {
+        let app = app!(one_live_route);
+        let wait = comes_back_after(&app, nine_leave(Arc::clone(&app.http))).await;
+        assert_eq!(wait, Duration::from_secs(3));
+    });
+}
+
+#[test]
+fn requests_refused_for_their_deadline_give_their_places_back() {
+    run(async {
+        let app = app!(one_live_route);
+        let wait = comes_back_after(&app, nine_are_out_of_time(Arc::clone(&app.http))).await;
+        assert_eq!(wait, Duration::from_secs(3));
+    });
+}
+
+#[test]
+fn a_request_that_came_back_gives_its_place_back() {
+    // Each repeat is due at the moment the one before was sent.
+    let (times, _) = run(refused_with(&[("retry-after", "0")]));
+    assert_eq!(times, secs(&[0, 0, 0, 0]));
+}
+
+/// How a request with a deadline of 1.2 s ends.
+async fn ask_briefly(app: &App) -> Option<HttpError> {
+    let request = app.http.get("/books").deadline(Duration::from_millis(1200));
+    request.send().await.err()
+}
+
+async fn ask_after(app: &App, later: Duration) -> Result<(), HttpError> {
+    sleep(later).await;
+    ask(Arc::clone(&app.http)).await
+}
+
+fn refused_twice(_: &SentRequest, before: usize) -> WireResponse {
+    match before {
+        0 | 1 => limited(&[]),
+        _ => fine(),
+    }
+}
+
+#[test]
+fn requests_refused_some_ms_apart_come_back_a_gap_apart() {
+    run(async {
+        let app = app!(refused_twice);
+        let (now, later) = (Duration::ZERO, Duration::from_millis(10));
+        let both = tokio::join!(ask_after(&app, now), ask_after(&app, later));
+        assert_eq!(both, (Ok(()), Ok(())));
+        // The second was due 10 ms after the first: it takes the next place from there.
+        let wanted = [0, 10, 1000, 1360].map(Duration::from_millis);
+        assert_eq!(app.seen.times("/books"), wanted);
+    });
+}
+
+#[test]
+fn a_place_in_the_line_after_the_deadline_is_not_waited_for() {
+    run(async {
+        let app = app!(|_, _| limited(&[("retry-after", "1")]));
+        let both = tokio::join!(ask_briefly(&app), ask_briefly(&app));
+        assert_eq!(both, (Some(too_many(Some(1))), Some(too_many(Some(1)))));
+        // The second was due at 1.35 s, after its deadline of 1.2 s.
+        assert_eq!(app.seen.times("/books"), secs(&[0, 0, 1]));
+    });
+}
+
+#[test]
+fn a_place_in_the_line_past_the_budget_is_not_waited_for() {
+    run(async {
+        let app = app!(|_, _| limited(&[("retry-after", "10")]));
+        let both = tokio::join!(app.http.get("/books").send(), app.http.get("/books").send());
+        assert!(both.0.is_err() && both.1.is_err());
+        assert_eq!(app.seen.times("/books"), secs(&[0, 0, 10]));
+    });
+}
+
+#[test]
+fn a_throttler_error_that_is_not_the_first_of_the_list_counts() {
+    run(async {
+        let app = app!(once(wire(200, &[], SECOND)));
+        let answer: Result<Value, _> = app.http.graphql("{ books { id } }", &json!({})).await;
+        assert_eq!(answer, Ok(json!({"books": []})));
+    });
+}
+
+/// Stores a token of the same user with another role after a second.
+async fn change_the_roles(app: &App) {
+    sleep(Duration::from_secs(1)).await;
+    let origin = ServerOrigin::new(SERVER).expect("origin");
+    let tokens = Credentials::new(origin, Token::new(WITH_ROLE), Token::new("next"));
+    app.session.store_rotated(tokens).expect("stored");
+}
+
+#[test]
+fn new_roles_of_the_same_user_do_not_end_the_wait() {
+    run(async {
+        let app = app!(once(limited(&[("retry-after", "3")])));
+        let mut states = app.session.auth_state();
+        let (sent, ()) = tokio::join!(app.http.get("/books").send(), change_the_roles(&app));
+        assert!(states.changed().await.is_some(), "the auth state changed");
+        assert!(sent.is_ok());
+        assert_eq!(app.seen.times("/books"), secs(&[0, 3]));
+    });
+}
+
+#[test]
+fn only_a_429_carries_a_wait() {
+    run(async {
+        let app = app!(|_, _| wire(503, &[("retry-after", "5")], ""));
+        let failure = app.http.get("/books").send().await.err();
+        let code = ErrorCode::ServerError;
+        let (status, wait) = (503, None);
+        assert_eq!(failure, Some(HttpError::Status { status, code, wait }));
+        assert_eq!(app.http.recorded().len(), 1);
+    });
+}
+
+#[test]
+fn a_number_of_seconds_too_large_to_hold_is_a_very_long_wait() {
+    let (times, failure) = run(refused_with(&[("retry-after", "99999999999999999999999")]));
+    assert_eq!(times, secs(&[0]));
+    assert_eq!(failure, Some(too_many(Some(86_400))));
+}
+
+fn fine_once(_: &SentRequest, before: usize) -> WireResponse {
+    match before {
+        0 => fine(),
+        _ => limited(&[]),
+    }
+}
+
+#[test]
+fn a_throttled_probe_in_the_stable_period_does_not_report_the_server_back() {
+    run(async {
+        let app = try_app(Reachability::Unreachable, fine_once).expect("setup");
+        sleep(Duration::from_secs(120)).await;
+        assert!(app.seen.times(HEALTH).len() > 2);
+        assert_eq!(app.http.reachability().current(), Reachability::Unreachable);
     });
 }

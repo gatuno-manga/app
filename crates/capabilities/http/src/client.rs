@@ -10,7 +10,7 @@ use gatuno_session::{RefreshPort, Session, Token};
 use http::header::{AUTHORIZATION, CONTENT_LENGTH, CONTENT_TYPE, COOKIE, LOCATION, REFERER};
 use http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode};
 use tokio::task::AbortHandle;
-use tokio::time::{Instant, sleep_until};
+use tokio::time::sleep_until;
 use url::Url;
 
 use crate::constants::{
@@ -24,7 +24,7 @@ use crate::request::{
     Accepts, Credentials, Downgrade, Reach, Refusal, RequestBuilder, Spec, Target,
 };
 use crate::response::{Download, Response};
-use crate::throttle::{Patience, Turns, is_throttled, wait_named};
+use crate::throttle::{Patience, Turn, Turns, is_throttled, wait_named};
 use crate::transport::{
     Limits, Opened, Reply, SentRequest, Transport, TransportFailure, WireResponse,
 };
@@ -666,7 +666,7 @@ impl<'run> Run<'run> {
     }
 
     /// When a throttled answer is asked for again; `None` for any other, and when it is given up.
-    fn repeat_at(&mut self, wire: &WireResponse) -> Option<Instant> {
+    fn repeat_at(&mut self, wire: &WireResponse) -> Option<Turn<'run>> {
         let named = refused_by_limit(self.spec, wire).then(|| wait_named(&wire.headers))?;
         self.patience.next_turn(named, &self.http.turns)
     }
@@ -684,11 +684,12 @@ impl<'run> Run<'run> {
         Ok((reply?, bearer))
     }
 
-    /// Waits for `turn`, or fails as soon as the session is over. It holds no lock.
-    async fn wait_until(&self, turn: Instant) -> Result<(), HttpError> {
+    /// Waits for `turn`, or fails as soon as the session is over. It keeps its place in the
+    /// line until then, and no lock.
+    async fn wait_for(&self, turn: Turn<'run>) -> Result<(), HttpError> {
         tokio::select! {
             () = session_over(self.http, self.scope) => Err(HttpError::Stale),
-            () = sleep_until(turn) => Ok(()),
+            () = sleep_until(turn.moment()) => Ok(()),
         }
     }
 }
@@ -724,7 +725,7 @@ async fn answer_to(
     loop {
         let (wire, bearer) = run.send(hop).await?;
         match run.repeat_at(&wire) {
-            Some(turn) => run.wait_until(turn).await?,
+            Some(turn) => run.wait_for(turn).await?,
             None => return Ok((wire, bearer)),
         }
     }

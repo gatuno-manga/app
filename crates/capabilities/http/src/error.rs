@@ -29,7 +29,7 @@ pub enum HttpError {
         /// The code the status maps to.
         code: ErrorCode,
         /// The wait a 429 asked for, `None` when it named none. It can be longer than a request
-        /// waits by itself.
+        /// waits by itself, and is a day at most, so adding it to an instant cannot overflow.
         wait: Option<Duration>,
     },
     /// The server could not be reached.
