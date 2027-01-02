@@ -25,8 +25,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -51,8 +53,12 @@ internal const val CREDITS_KEY = "credits"
 /** The widest the credits are under pages, as the tablet frames draw them. */
 private val MaxWidth = 512.dp
 
-/** The height of the bottom bar and the pill over it. */
+/** The height of the bottom bar and the pill over it, and what each whole step of the font scale adds. */
 private val RoomBelow = 96.dp
+private val RoomForText = 48.dp
+
+/** Between two rows of groups, also where large text fills their targets. */
+private val RowGap = 4.dp
 
 private val TouchTarget = 48.dp
 private val LinkIconSize = 14.dp
@@ -102,12 +108,13 @@ internal fun LazyListScope.creditsUnderPages(
 ) {
     val credits = creditsOf(chapter) ?: return
     item(CREDITS_KEY) {
+        val larger = (LocalDensity.current.fontScale - 1f).coerceAtLeast(0f)
         Box(
             Modifier
                 .fillMaxWidth()
                 .onSizeChanged { onHeight(it.height) }
                 .windowInsetsPadding(barInsets().only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal))
-                .padding(bottom = RoomBelow)
+                .padding(bottom = RoomBelow + RoomForText * larger)
                 .padding(horizontal = GatunoSpacing.x2l),
             Alignment.TopCenter,
         ) {
@@ -122,19 +129,34 @@ private fun Group(group: ReaderScanGroup) {
     val link = group.link
     val action = if (link == null) Modifier else opens(group.name, link)
     val shape = RoundedCornerShape(GatunoRadius.pill)
-    Box(Modifier.clip(shape).then(action).heightIn(min = TouchTarget), contentAlignment = Alignment.Center) {
-        Row(
-            Modifier
-                .background(MaterialTheme.colorScheme.surface, shape)
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
-                .padding(horizontal = GatunoSpacing.lg, vertical = ChipPadding),
-            horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.md),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(group.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
-            if (link != null) {
-                Icon(ListIcons.Source, null, Modifier.size(LinkIconSize), MaterialTheme.colorScheme.primary)
-            }
+    Box(
+        Modifier
+            .clip(shape)
+            .then(action)
+            .heightIn(min = TouchTarget)
+            .padding(vertical = RowGap),
+        contentAlignment = Alignment.Center,
+    ) {
+        Pill(group, shape)
+    }
+}
+
+@Composable
+private fun Pill(
+    group: ReaderScanGroup,
+    shape: Shape,
+) {
+    Row(
+        Modifier
+            .background(MaterialTheme.colorScheme.surface, shape)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape)
+            .padding(horizontal = GatunoSpacing.lg, vertical = ChipPadding),
+        horizontalArrangement = Arrangement.spacedBy(GatunoSpacing.md),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(group.name, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.labelLarge)
+        if (group.link != null) {
+            Icon(ListIcons.Source, null, Modifier.size(LinkIconSize), MaterialTheme.colorScheme.primary)
         }
     }
 }
