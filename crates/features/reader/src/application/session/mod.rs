@@ -14,7 +14,7 @@ use tokio::sync::watch;
 use crate::domain::{
     ChapterManifests, DocumentFiles, DocumentRequest, DownloadedChapter, DownloadedChapters, Held,
     ImageAddresses, ImageSource, Links, Loaded, Neighbours, NotReady, Pace, PageError, PageFailure,
-    PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source, TextParsing,
+    PageFiles, PageRequest, ProgressLog, Reach, ServerReach, Source, StartAt, TextParsing,
 };
 
 mod document;
@@ -93,24 +93,28 @@ pub struct Session {
 
 impl Session {
     /// Opens `chapter`: the downloaded copy when there is a whole one, else the manifest from
-    /// `content` (`READ-O1`). `page` is the page to start at.
+    /// `content` (`READ-O1`). `opening` says at which page.
     ///
     /// # Errors
     ///
     /// [`Unopened`] says why there is no session.
-    pub async fn open(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Self, Unopened> {
+    pub async fn open(
+        ports: Ports,
+        chapter: &ChapterId,
+        opening: StartAt,
+    ) -> Result<Self, Unopened> {
         match ports.downloads.open(chapter).await {
-            Some(found) => Self::downloaded(ports, &found, page).await,
-            None => online(ports, chapter, page).await,
+            Some(found) => Self::downloaded(ports, &found, opening).await,
+            None => online(ports, chapter, opening).await,
         }
     }
 
     async fn downloaded(
         ports: Ports,
         found: &DownloadedChapter,
-        page: u32,
+        opening: StartAt,
     ) -> Result<Self, Unopened> {
-        let opened = (Source::Downloaded, page);
+        let opened = (Source::Downloaded, opening);
         let loaded = loaded_of(&ports.texts, &found.manifest, opened).await?;
         let links = Links::of(&found.manifest);
         Ok(Self::new(
@@ -319,10 +323,10 @@ impl Session {
 }
 
 /// The session of a chapter that is not downloaded: its manifest from `content`.
-async fn online(ports: Ports, chapter: &ChapterId, page: u32) -> Result<Session, Unopened> {
+async fn online(ports: Ports, chapter: &ChapterId, opening: StartAt) -> Result<Session, Unopened> {
     let fetched = usable(&ports, chapter).await.map_err(failed)?;
     openable(&fetched.value)?;
-    let loaded = loaded_of(&ports.texts, &fetched.value, (Source::Online, page)).await?;
+    let loaded = loaded_of(&ports.texts, &fetched.value, (Source::Online, opening)).await?;
     let links = Links::of(&fetched.value);
     let plan = Plan::Online(urls_of(&fetched.value.content));
     Ok(Session::new(ports, (loaded, links), plan))
@@ -346,10 +350,12 @@ async fn usable(ports: &Ports, chapter: &ChapterId) -> Result<Fetched<Manifest>,
 async fn loaded_of(
     texts: &Arc<dyn TextParsing>,
     manifest: &Manifest,
-    opened: (Source, u32),
+    (source, opening): (Source, StartAt),
 ) -> Result<Loaded, Unopened> {
     let (texts, manifest) = (Arc::clone(texts), manifest.clone());
-    let parsed = tokio::task::spawn_blocking(move || Loaded::of(&manifest, opened, &*texts)).await;
+    let parsed =
+        tokio::task::spawn_blocking(move || Loaded::of(&manifest, (source, &opening), &*texts))
+            .await;
     parsed.map_err(|_| Unopened::Failed(ErrorCode::Transient))
 }
 

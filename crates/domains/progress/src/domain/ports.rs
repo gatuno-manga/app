@@ -19,6 +19,14 @@ pub trait ProgressStore: Send + Sync + fmt::Debug {
     /// [`WriteError::Store`] when the store failed.
     fn save(&self, scope: &Scope, save: &Save) -> Result<ChapterProgress, WriteError>;
 
+    /// Stores `save` as [`ProgressStore::save`] does when the scope's user has no row for the
+    /// chapter, and nothing when there is one: the check and the write are one transaction.
+    /// `None` when a row was there.
+    ///
+    /// # Errors
+    /// As [`ProgressStore::save`].
+    fn open(&self, scope: &Scope, save: &Save) -> Result<Option<ChapterProgress>, WriteError>;
+
     /// The progress of one chapter.
     ///
     /// # Errors

@@ -128,7 +128,7 @@ fn details(shared: &Shared, scope: &Scope, (copy, book): (&Copy, &Shown)) -> (De
     let reads = shared.ports.readings.of_book(scope, &shared.book);
     let link = shared.ports.desk.link();
     let downloads = shown(shared.ports.desk.records(&shared.book), link);
-    let decision = decision(shared, data, reads.progress.first());
+    let decision = decision(shared, data, &reads.progress);
     let chapters = rows(&Inputs {
         chapters: &data.list.chapters,
         reads: &reads,
@@ -180,10 +180,10 @@ fn said(copy: &Copy, link: Link, automatic: Setting) -> Said {
 
 /// The primary action and what to look up for it: nothing while the first page, which can say
 /// it, is on its way, and nothing that already failed.
-fn decision(shared: &Shared, data: &Data, last: Option<&ChapterProgress>) -> Decision {
-    let cached = cached_near(shared, data, last);
+fn decision(shared: &Shared, data: &Data, progress: &[ChapterProgress]) -> Decision {
+    let cached = cached_near(shared, data, progress.first());
     let mut decision = decide(&Evidence {
-        last,
+        progress,
         learned: &data.learned,
         listed: &data.list.chapters,
         run: data.list.run(),

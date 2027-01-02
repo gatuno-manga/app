@@ -9,9 +9,17 @@ use gatuno_store::Migration;
 /// `revision` rises on every local save; `sequence` orders rows by when they were last saved,
 /// with no device clock; `server_stamp` is the slot for the stamp of the server. A read mark is
 /// one row of `progress_read_marks` with the same keys and the same revision rule.
-pub const MIGRATIONS: &[Migration] = &[Migration {
-    version: 1,
-    sql: "CREATE TABLE progress_entries (\
+///
+/// Version 2 (#941) is for the databases of builds that saved page 0 of a text chapter, and a
+/// page of a document chapter, when it was opened. Those rows have no total, and their page says
+/// nothing of where the reader was: sent, it would replace the position saved on the website.
+/// They stay, as the last thing read, but wait for no push any more and are not completed: a
+/// text chapter was when it was opened. The stamp stays empty, so any row of the server is newer. The next save makes such a row unsynced
+/// again, with a real page.
+pub const MIGRATIONS: &[Migration] = &[
+    Migration {
+        version: 1,
+        sql: "CREATE TABLE progress_entries (\
           user_key TEXT NOT NULL, \
           chapter_id TEXT NOT NULL, \
           book_id TEXT NOT NULL, \
@@ -35,4 +43,10 @@ pub const MIGRATIONS: &[Migration] = &[Migration {
           PRIMARY KEY (user_key, chapter_id)); \
       CREATE INDEX progress_read_marks_book ON progress_read_marks (user_key, book_id); \
       CREATE INDEX progress_read_marks_sync ON progress_read_marks (user_key, sync_state);",
-}];
+    },
+    Migration {
+        version: 2,
+        sql: "UPDATE progress_entries SET sync_state = 'synced', completion = 'reading' \
+              WHERE total_pages IS NULL AND server_stamp IS NULL;",
+    },
+];

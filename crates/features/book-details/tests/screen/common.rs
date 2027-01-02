@@ -550,7 +550,13 @@ pub fn save(rig: &Rig, number: u32, (page, total): (u32, u32)) {
         total_pages: Some(total),
     };
     let operation = rig.progress.begin();
-    operation.save(&Save { target, page }).expect("saved");
+    operation
+        .save(&Save {
+            target,
+            page,
+            furthest: page,
+        })
+        .expect("saved");
 }
 
 /// The tasks that live as long as the client: its reachability probe. The answers of the
