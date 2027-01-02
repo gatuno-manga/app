@@ -2036,13 +2036,15 @@ above (#378).
 - A cover has one file and one width, 600 px (`COVER_WIDTH`, a default; #947).
   The lists of the api offer 600, 300, 150 and 75 px, and `content` stores as
   the source of a cover the widest that is at most 600, else the cover of the
-  list. At 3x a list row needs 210 px, a home card 420, a card of the two-column
-  grid about 510 and the book page 480, so one file is sharp in all of them;
-  the phone carousel (about 1170) scales it up. The details of a book answer the
-  original and no renditions, so they do not replace a source the row has.
-  Two sources for one book were the reason a cover was downloaded again on the
-  way from a list to the details and back. 300 px would be a quarter of the
-  pixels and soft in the grid and on the book page.
+  list. A cover whose original is at most 600 px wide is stored as it is, not
+  as one of its narrower renditions. At 3x a list row needs 210 px, a home card
+  420, a card of the two-column grid about 510 and the book page 480, so one
+  file is sharp in all of them; the phone carousel (about 1170) scales it up.
+  The details of a book answer the original and no renditions, so they do not
+  replace a source the row has. Two sources for one book were the reason a
+  cover was downloaded again on the way from a list to the details and back.
+  300 px would be a quarter of the pixels and soft in the grid and on the book
+  page.
 - The path request takes a cover (book id and source), kept as one file per
   book, or any other image by its source. A cover whose new source fails to
   load answers with the old file. A request fails only when nothing is stored:

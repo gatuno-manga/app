@@ -8,7 +8,13 @@ use gatuno_preferences::{SensitiveContent, Settings, Watch};
 use super::rule;
 use crate::domain::{
     Book, BookPage, BookRepository, CacheError, ChapterRepository, ContentError, LabelRepository,
-    ListQuery, Loaded, Named,
+    ListQuery, Loaded, Named, Origin,
+};
+
+/// The whole answer to a request for no book.
+const NOTHING_ASKED: Loaded<Vec<Book>> = Loaded {
+    value: Vec::new(),
+    origin: Origin::Server,
 };
 
 /// The repositories a [`Content`] reads through.
@@ -88,6 +94,32 @@ impl Content {
             ),
             origin: loaded.origin,
         })
+    }
+
+    /// The books of `ids` in that order, asked for in one request and cached (#948); when the server
+    /// does not answer, the ones this device has seen. Exempt from the sensitive-content rule, as
+    /// every read by id. With no id nothing is asked.
+    ///
+    /// The ids become one address, so this is for a handful of books, not for a library.
+    ///
+    /// A book that is not in the answer is one of two things, and [`Loaded::origin`] tells which:
+    /// from [`Origin::Server`] the server does not have it or does not let the user see it; from
+    /// [`Origin::Cache`] it is not saved here and could not be asked for. The server's answer can
+    /// be 3 minutes old.
+    ///
+    /// # Errors
+    /// [`ContentError::Offline`] when offline and none of them was ever cached;
+    /// [`ContentError::Failed`] for any other failure, which is never replaced by cached data.
+    pub async fn books_by_ids(
+        &self,
+        ids: &[BookId],
+        ask: Ask,
+    ) -> Result<Loaded<Vec<Book>>, ContentError> {
+        match ids {
+            // The server takes no ids for no filter at all, and answers every book.
+            [] => Ok(NOTHING_ASKED),
+            _ => self.books.by_ids(ids, ask).await,
+        }
     }
 
     /// The sensitive-content value the list rule follows: the current one, and the next when it

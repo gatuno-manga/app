@@ -8,7 +8,8 @@
 //! - Featured is the first 5 books of latest updates (`HOME-C2`); latest updates and recently
 //!   added hold 12 books, newest first, and say their sort as plain values (`HOME-C6`,
 //!   `HOME-C7`). Continue reading exists for a signed-in user only and holds up to 10 books,
-//!   exempt from the sensitive-content rule (`HOME-C8`, `HOME-C20`).
+//!   exempt from the sensitive-content rule (`HOME-C8`, `HOME-C20`). Its books come in one
+//!   request (`HOME-C22`); the saved ones show until it ends and stay when it fails.
 //! - A section is loading only before its first load ends; later loads are silent, and one that
 //!   fails keeps the books and says why in [`domain::Section::error`] (`HOME-C10`, `HOME-G3`).
 //!   A section that is empty and not loading is [`domain::Visibility::Hidden`].

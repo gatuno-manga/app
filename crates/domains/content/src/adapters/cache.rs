@@ -122,6 +122,17 @@ impl Cache {
         found.map_err(|cause| failed(&cause))
     }
 
+    /// The cached ones of `books`, in that order, for a request that started in `scope`; `None`
+    /// when none is cached.
+    pub(super) fn books_for(
+        &self,
+        scope: &RequestScope,
+        books: &[BookId],
+    ) -> Result<Option<Vec<Book>>, CacheError> {
+        let found = self.rows.read_for(scope, |shelf| read_all(shelf, books));
+        found.map_err(|cause| failed(&cause))
+    }
+
     /// The cached answer to `query`, asked in `scope`; `None` when no book is cached.
     pub(super) fn page_for(
         &self,
@@ -138,7 +149,16 @@ impl Cache {
         scope: &RequestScope,
         page: &BookPage,
     ) -> Result<(), CacheError> {
-        self.store(scope, (&page.books, Answer::List))
+        self.store_listed(scope, &page.books)
+    }
+
+    /// Writes the books of a list answer in one transaction, while `scope` is the session's.
+    pub(super) fn store_listed(
+        &self,
+        scope: &RequestScope,
+        books: &[Book],
+    ) -> Result<(), CacheError> {
+        self.store(scope, (books, Answer::List))
     }
 
     /// Writes the book of a details answer, while `scope` is the session's.
@@ -166,6 +186,13 @@ impl Cache {
         let written = self.rows.write(scope, |shelf| write_all(shelf, answered));
         written.map_err(|cause| failed(&cause))
     }
+}
+
+fn read_all(shelf: Shelf<'_>, books: &[BookId]) -> rusqlite::Result<Option<Vec<Book>>> {
+    let rows = books.iter().map(|book| rows::read(shelf, book));
+    let found: Vec<Option<Book>> = rows.collect::<rusqlite::Result<_>>()?;
+    let saved: Vec<Book> = found.into_iter().flatten().collect();
+    Ok((!saved.is_empty()).then_some(saved))
 }
 
 fn write_all(shelf: Shelf<'_>, (books, answer): (&[Book], Answer)) -> rusqlite::Result<()> {

@@ -24,6 +24,14 @@ pub trait BookRepository: Send + Sync + fmt::Debug {
         ask: Ask,
     ) -> PortFuture<'port, Result<Loaded<BookPage>, ContentError>>;
 
+    /// Fetches the books of `ids`, at least one, in one request and caches them; when the server
+    /// does not answer, answers the cached ones of them. Both in the order of `ids`.
+    fn by_ids<'port>(
+        &'port self,
+        ids: &'port [BookId],
+        ask: Ask,
+    ) -> PortFuture<'port, Result<Loaded<Vec<Book>>, ContentError>>;
+
     /// Fetches a book and caches it; when the server does not answer, answers the cached copy.
     fn details<'port>(
         &'port self,
