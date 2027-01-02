@@ -1,7 +1,5 @@
 package com.gatuno.designsystem.components.molecules.book
 
-import android.graphics.Bitmap
-import android.graphics.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
@@ -17,13 +15,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.PixelMap
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalInputModeManager
-import androidx.compose.ui.platform.ViewRootForTest
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -33,9 +27,9 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import com.gatuno.designsystem.components.drawn
 import com.gatuno.designsystem.theme.GatunoTheme
 import com.gatuno.designsystem.theme.ThemeChoice
 import com.gatuno.testing.stringRes
@@ -88,21 +82,13 @@ class BookCardLookTest {
         rule.waitForIdle()
     }
 
-    /** `captureToImage` waits for a frame that Robolectric never draws. */
-    private fun drawn(): PixelMap {
-        val view = (rule.onRoot().fetchSemanticsNode().root as ViewRootForTest).view
-        val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        rule.runOnUiThread { view.draw(Canvas(bitmap)) }
-        return bitmap.asImageBitmap().toPixelMap()
-    }
-
     /** 2 dp of ring, then the gap of 2 dp, then the cover, which is drawn as without the focus. */
     private fun assertRing(card: @Composable (Modifier) -> Unit) {
         show { Box(Modifier.padding(LEFT.dp)) { card(Modifier.width(180.dp).focusRequester(focus)) } }
         val y = LEFT + 50
-        val before = drawn()
+        val before = rule.drawn()
         focusCard()
-        val after = drawn()
+        val after = rule.drawn()
 
         for (x in LEFT - 6..LEFT + 6) {
             val outside = LEFT - x

@@ -78,7 +78,7 @@ Kotlin module `android-native/features/books` (its Rust crate, when it has one, 
 
 ## Accessibility
 - #228 surfaces (not measured here): the selected columns segment is `color/text` and a check on `color/primary-40`, the sort rows reuse the `App/Molecule/Rádio/Item` pairs, and the filter button in Style=Primary repeats the `color/primary` fill pairs, all listed under `figma-contrast` in DESIGN.md; the count badge is `color/app-background` on `color/text`. Icon buttons are 44 dp, the control row 46 dp.
-- Selected view-selector glyph is `color/on-primary` on `color/primary` (2.5:1 in Dark, True-dark, Slate; 2.4:1 Dracula; 4.0:1 Light), the documented `figma-contrast` gap; selection also reads from the tile fill. Needs a Figma decision.
+- Selected view-selector glyph is `color/on-primary` on `color/primary` (4.8:1 or more in every theme since #968); selection also reads from the tile fill.
 - Selector tiles are 36 dp (Figma size), like the tablet pagination buttons.
 
 ## Tablet frames (issue #171)
@@ -191,7 +191,7 @@ At 358 dp the sort label takes one line beside the three buttons (the longest dr
 - Sheets: each has its title as a heading and a pane label; focus returns to the button that opened it (`BOOK-C7`). While the side sheet is open the list behind it is hidden from TalkBack (`BOOK-A4`). The sort rows are radio items in one group.
 - The filter chips of the sheet are 28 dp tall with 8 dp gaps: #446 keeps the 48 dp target by spacing or by a larger touch area, since they toggle. A tag has three states (off, selected, excluded) and says which one it is in.
 - Skeletons are not announced item by item: the list says it is loading.
-- Contrast, from `figma-contrast`: the sort label, the notes and the empty messages are `color/text-secondary` on `color/app-background` (3.0:1 in Dracula, 3.6:1 in True-dark, 4.3:1 in Light); the type badge and the selected filter button are `color/on-primary` on `color/primary`; the count badge is `color/app-background` on `color/text`.
+- Contrast, from `figma-contrast`: the sort label, the notes and the empty messages are `color/text-secondary` on `color/app-background` (3.0:1 in Dracula, 3.6:1 in True-dark, 4.3:1 in Light); the type badge and the selected filter button are `color/on-primary` on `color/primary` (4.8:1 or more in every theme since #968); the count badge is `color/app-background` on `color/text`.
 - Font scale: the title area of a grid card always holds two lines (#438); the sort label truncates with an ellipsis before it pushes the buttons.
 
 ### Open
