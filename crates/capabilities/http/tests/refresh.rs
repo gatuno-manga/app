@@ -4,6 +4,7 @@
 
 use std::error::Error;
 use std::future::Future;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -664,4 +665,56 @@ fn a_401_on_a_stream_is_refreshed_once_and_the_request_retried_once() {
         assert_eq!(download.expect("retried").status().as_u16(), 200);
         assert_eq!(seen(api.server(), "/books").await.len(), 2);
     });
+}
+
+fn plain(status: u16, body: String) -> WireResponse {
+    WireResponse {
+        status: StatusCode::from_u16(status).unwrap_or(StatusCode::OK),
+        headers: HeaderMap::new(),
+        body: Bytes::from(body),
+    }
+}
+
+/// `/books` is throttled, then refuses the token, then is throttled for good.
+fn throttled_around_a_401(calls: &AtomicUsize, sent: &SentRequest) -> WireResponse {
+    if sent.url.path() == REFRESH {
+        let tokens = format!(r#"{{"accessToken":"{NEW_ACCESS}","refreshToken":"rotated"}}"#);
+        return plain(201, tokens);
+    }
+    let status = if calls.fetch_add(1, Ordering::SeqCst) == 1 {
+        401
+    } else {
+        429
+    };
+    plain(status, String::new())
+}
+
+fn throttled_client(config: Config) -> Http {
+    let calls = AtomicUsize::new(0);
+    Http::with_reachability(config, Reachability::Reachable, move |sent| {
+        let reply = throttled_around_a_401(&calls, &sent);
+        Box::pin(std::future::ready(Ok(reply)))
+    })
+}
+
+/// How a request to [`throttled_client`] ends, and how often it and the refresh were sent.
+async fn throttled_and_expired() -> (Option<ErrorCode>, usize, usize) {
+    let Ok(app) = try_app(SERVER, &auth!(), |config| Ok(throttled_client(config))) else {
+        return (None, 0, 0);
+    };
+    let failure = app.http.get("/books").send().await.err();
+    let sent = app.http.recorded();
+    let asked = |route: &str| sent.iter().filter(|each| each.url.path() == route).count();
+    (
+        failure.map(HttpError::code),
+        asked("/books"),
+        asked(REFRESH),
+    )
+}
+
+#[test]
+fn the_retry_after_a_401_does_not_give_a_throttled_request_its_repeats_anew() {
+    let ended = block_on_paused(throttled_and_expired()).expect("runtime");
+    // The first, three repeats and the one retry of the 401.
+    assert_eq!(ended, (Some(ErrorCode::TooManyRequests), 5, 1));
 }

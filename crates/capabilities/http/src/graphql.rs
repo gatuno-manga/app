@@ -11,6 +11,7 @@ use crate::client::Http;
 use crate::constants::endpoint;
 use crate::error::HttpError;
 use crate::response::Response;
+use crate::throttle::Repeats;
 
 /// The media type of the request body and of the answer asked for.
 const JSON: &str = "application/json";
@@ -43,8 +44,10 @@ impl Http {
     /// Sends a GraphQL operation with its variables and returns the `data` of the answer.
     ///
     /// The call is a `POST` to [`endpoint::GRAPHQL`] and fails like any other request of the
-    /// client. On top of that, a 2xx answer is a failure when it lists errors, also beside a
-    /// part of the data, and when it is not a GraphQL answer holding the data asked for. A
+    /// client. A 2xx answer that lists an error of the throttler is handled as a 429: a query is
+    /// sent again by the rule of every request, and it ends as [`HttpError::Status`] 429. A
+    /// mutation is sent once. On top of that, a 2xx answer is a failure when it lists errors, also
+    /// beside a part of the data, and when it is not a GraphQL answer holding the data asked for. A
     /// `data` of `null` without errors is a result only for a `T` that accepts `null`, such as
     /// an `Option`; an answer with no `data` member never is.
     ///
@@ -68,7 +71,8 @@ impl Http {
     ///
     /// The call fails like [`Http::graphql`], except that an answer that lists errors beside
     /// data of the type asked for is a result. Errors with no such data are still
-    /// [`HttpError::Graphql`].
+    /// [`HttpError::Graphql`]. A throttled answer is a failure also beside data: what the
+    /// throttler refuses is a whole field of the root, not one record.
     ///
     /// # Errors
     /// As [`Http::graphql`].
@@ -95,6 +99,7 @@ impl Http {
             .header("accept", JSON)
             .body(body)
             .refusal_in_body()
+            .repeats(repeats_of(query))
             .send()
             .await
     }
@@ -122,6 +127,33 @@ fn encode<V: Serialize + ?Sized>(query: &str, variables: &V) -> Result<Bytes, Ht
     serde_json::to_vec(&Call { query, variables })
         .map(Bytes::from)
         .map_err(|_| HttpError::InvalidRequest)
+}
+
+/// Whether a throttled call may be sent again. The api limits each field of the root by itself, so
+/// a mutation that was refused can have run its other fields. Only a document that starts with a
+/// query is known to change nothing.
+fn repeats_of(document: &str) -> Repeats {
+    let text = skip_ignored(document);
+    let keyword = text.split(|next: char| !next.is_alphanumeric()).next();
+    if text.starts_with('{') || keyword == Some("query") {
+        Repeats::WhenThrottled
+    } else {
+        Repeats::Never
+    }
+}
+
+/// `document` from its first token on: after the blanks, the commas and the comments.
+fn skip_ignored(document: &str) -> &str {
+    let text = document.trim_start_matches(is_ignored);
+    text.strip_prefix('#').map_or(text, |comment| {
+        comment
+            .split_once(['\n', '\r'])
+            .map_or("", |(_, rest)| skip_ignored(rest))
+    })
+}
+
+const fn is_ignored(next: char) -> bool {
+    next.is_whitespace() || matches!(next, ',' | '\u{feff}')
 }
 
 /// The answer is a JSON object. serde would read a struct from an array too.
