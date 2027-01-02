@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use gatuno_core::BookId;
-use gatuno_progress::{Progress, Scope};
+use gatuno_progress::{Progress, ReadMark, Scope};
 
 use crate::domain::{Readings, Reads};
 
@@ -33,5 +33,12 @@ impl Readings for StoredReadings {
             progress: self.progress.book_progress(user, book).unwrap_or_default(),
             marks: self.progress.read_marks(user, book).unwrap_or_default(),
         }
+    }
+
+    fn forget(&self, scope: &Scope, marks: &[ReadMark]) {
+        // `progress` logs a store that failed. The next list asks for the same again.
+        self.progress
+            .drop_sent_marks(scope, marks)
+            .unwrap_or_default();
     }
 }

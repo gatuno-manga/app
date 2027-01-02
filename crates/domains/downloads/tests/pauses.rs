@@ -5,7 +5,6 @@
 
 pub mod common;
 
-use std::future::Future;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -14,7 +13,7 @@ use gatuno_core::ChapterId;
 use gatuno_device::NetworkKind;
 use gatuno_downloads::{
     Asked, Body, ByteCount, Coding, Drained, FetchFailure, Head, Incoming, Limits, Link, Manifests,
-    Network, PlanFailure, PortFuture, Portion, Queued, Request, Selection, Source, Span, State,
+    Network, PortFuture, Portion, Queued, Request, Selection, Source, Span, State, Unplanned,
     Validator, Waiting, Watch, Work,
 };
 use gatuno_preferences::{BookType, DownloadNetwork};
@@ -22,7 +21,7 @@ use gatuno_testkit::HttpMock;
 use tokio::time::Instant;
 
 use common::fakes::Switch;
-use common::rig::{Rig, Setup, images, mount, on_runtime, rig};
+use common::rig::{Rig, Setup, images, mount, on_paused_time, on_runtime, rig};
 use common::{AKIRA, Users, book, chapter, closed_port, name, user};
 
 const HELD: State = State::Queued(Queued::Waiting(Waiting::Connection));
@@ -91,7 +90,7 @@ impl Manifests for OneImage {
         &'port self,
         _chapter: &'port ChapterId,
         _receive: Duration,
-    ) -> PortFuture<'port, Result<Vec<Source>, PlanFailure>> {
+    ) -> PortFuture<'port, Result<Vec<Source>, Unplanned>> {
         let image = Source {
             name: name("pages/0001.webp"),
             url: "https://images.example/1.webp".to_owned(),
@@ -127,13 +126,6 @@ fn parts_over(users: Option<Arc<Users>>, network: Arc<dyn Network>) -> Parts {
 
 fn parts() -> Parts {
     parts_for(None)
-}
-
-/// Runs `body` on a clock that jumps to the next timer when nothing else is left to do.
-fn on_paused_time<T>(body: impl Future<Output = T>) -> T {
-    let mut builder = tokio::runtime::Builder::new_current_thread();
-    let runtime = builder.enable_all().start_paused(true).build();
-    runtime.expect("runtime").block_on(body)
 }
 
 /// One run of the queue, as the shell starts it, that ends with chapter 1 held.

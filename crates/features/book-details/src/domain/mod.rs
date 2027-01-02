@@ -11,7 +11,7 @@ mod ports;
 mod shelf;
 
 pub use crate::domain::action::{Ask, Decision, Evidence, First, Follow, Learned, Run, decide};
-pub use crate::domain::join::{Inputs, rows};
+pub use crate::domain::join::{Inputs, rows, taken_back};
 pub use crate::domain::model::{
     BookInfo, ChapterRow, Details, Failure, Openable, Paging, Primary, Reading, Source, State,
     failure_of, source_of,

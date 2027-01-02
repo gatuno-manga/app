@@ -11,6 +11,7 @@ pub mod record;
 pub mod resume;
 pub mod rules;
 pub mod state;
+pub mod throttle;
 pub mod transfer;
 
 pub use crate::domain::auto::{
@@ -35,6 +36,7 @@ pub use crate::domain::state::{
     Change, Completeness, Event, Failure, Integrity, Progress, Queued, Refused, Request, State,
     Waiting, event, reconcile, request,
 };
+pub use crate::domain::throttle::{Heard, Unplanned};
 pub use crate::domain::transfer::{
     Asked, Body, FetchFailure, Incoming, Link, Manifests, Network, Partial, PlanFailure, Reach,
     ReachWatch, Resumed, ScopeWatch, Scopes, Sink, Source, WriteFailure, has_room, is_complete,

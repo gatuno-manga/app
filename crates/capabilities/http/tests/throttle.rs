@@ -385,6 +385,16 @@ fn a_caller_of_any_status_gets_the_429_after_the_repeats() {
 }
 
 #[test]
+fn a_request_of_a_caller_that_waits_by_itself_is_sent_once_and_its_failure_has_the_wait() {
+    run(async {
+        let app = app!(|_, _| limited(&[("retry-after-short", "1")]));
+        let failure = app.http.get("/chapters/1").once().send().await.err();
+        assert_eq!(failure, Some(too_many(Some(1))));
+        assert_eq!(app.seen.times("/chapters/1").len(), 1);
+    });
+}
+
+#[test]
 fn a_stream_is_sent_once_and_its_failure_has_the_wait() {
     run(async {
         let app = app!(|_, _| limited(&[("retry-after", "2")]));

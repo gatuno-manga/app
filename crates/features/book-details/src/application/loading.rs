@@ -5,6 +5,7 @@ use std::sync::{Arc, MutexGuard};
 use gatuno_content::{Book, ChapterPage, ChapterQuery, ContentError, Loaded, Order};
 use gatuno_core::{Ask, ErrorCode};
 
+use crate::application::asking;
 use crate::application::list::List;
 use crate::application::shared::{Data, Inner, Shared, Shown, locked};
 use crate::domain::{BookInfo, Failure, Paging, Source, failure_of, source_of};
@@ -144,7 +145,7 @@ async fn renew_book(shared: &Shared, generation: u64) {
 
 async fn renew_list(shared: &Shared, generation: u64) {
     let query = shared.query(None);
-    let asked = shared.ports.library.chapters(&query, Ask::ServerOnly);
+    let asked = asking::chapters(shared, &query, Ask::ServerOnly);
     let (Ok(page), Some(mut inner)) = (asked.await, current(shared, generation)) else {
         return;
     };
@@ -212,7 +213,7 @@ async fn one_page(
     let continues = cursor.is_some() && is_of_server(shared);
     let query = shared.query(cursor);
     let ask = if continues { Ask::ServerOnly } else { ask };
-    let loaded = shared.ports.library.chapters(&query, ask).await;
+    let loaded = asking::chapters(shared, &query, ask).await;
     let mut inner = current(shared, generation)?;
     let _learned = loaded
         .as_ref()

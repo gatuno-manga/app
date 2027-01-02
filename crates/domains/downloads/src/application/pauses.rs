@@ -6,6 +6,9 @@
 //! let go after a pause instead, which doubles each time that ends the same way
 //! ([`Limits::host_pause`]).
 //!
+//! A server that answers nothing but "too many requests" (`hold.rs`) is waited for in the same way, by
+//! every chapter of the queue.
+//!
 //! A pause is of a chapter of an owner, and lives in memory: a new process tries once, when the shell
 //! starts it. It is no state of the record and holds nothing else back: a chapter the user resumes
 //! starts at once, and a change of the server lifts every pause, so that a chapter whose own server
@@ -39,7 +42,7 @@ pub(super) struct Pauses {
 }
 
 /// Returns at `moment`, never when there is none.
-async fn reach(moment: Option<Instant>) {
+pub(super) async fn reach(moment: Option<Instant>) {
     match moment {
         Some(moment) => tokio::time::sleep_until(moment).await,
         None => std::future::pending().await,
@@ -56,11 +59,13 @@ impl Pauses {
         self.added.subscribe()
     }
 
-    /// Pauses a chapter, for longer than the last time.
-    pub(super) fn grow(&self, chapter: Paused, limits: &Limits) {
+    /// Pauses a chapter, for longer than the last time, and until `least` at least.
+    pub(super) fn grow(&self, chapter: Paused, (limits, least): (&Limits, Option<Instant>)) {
         let mut held = self.held();
         let pause = held.entry(chapter).or_default();
-        pause.until = Instant::now().checked_add(limits.host_pause(pause.times));
+        pause.until = Instant::now()
+            .checked_add(limits.host_pause(pause.times))
+            .max(least);
         pause.times = pause.times.saturating_add(1);
         drop(held);
         self.added.send_replace(());
