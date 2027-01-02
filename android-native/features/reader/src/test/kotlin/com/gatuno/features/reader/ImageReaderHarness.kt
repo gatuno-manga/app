@@ -80,6 +80,9 @@ internal class ImageReaderHarness(
     /** The pages the list told the frame the user is on, in order. */
     val reported = mutableListOf<Int>()
     var taps = 0
+
+    /** How many times the user was said to have moved the pages. */
+    var scrolls = 0
     val zoom = ImageZoom()
     private val files = mutableMapOf<Size, String>()
 
@@ -143,7 +146,9 @@ internal class ImageReaderHarness(
             val slots = ReaderSlots(image = { loaded, events -> ImageReader(loaded, pages, events) })
             ReaderFrame(ReaderState.Loaded(chapter), null, actions, slots, modifier)
         } else {
-            Box(modifier) { ImageReader(chapter, pages, ReaderContentEvents({ taps++ }, { reported += it })) }
+            Box(
+                modifier,
+            ) { ImageReader(chapter, pages, ReaderContentEvents({ taps++ }, { reported += it }, { scrolls++ })) }
         }
     }
 

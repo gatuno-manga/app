@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use gatuno_progress::{ChapterRef, Elsewhere, RowState};
+use gatuno_progress::{ChapterRef, Elsewhere, RowState, SyncState};
 
 use super::common::{book, image};
 use super::device::{Device, Reader, Stored, listen};
@@ -153,8 +153,11 @@ async fn moves(world: &mut World, device: usize, page: u32) {
     let chapter = reader.chapter;
     let scope = held.progress.scope();
     let saved = held.progress.save(&scope, &image((chapter, 10, page)));
-    saved.expect("save");
-    choose(world, device, (chapter, page));
+    // A move made while the reader had something to see is not kept.
+    let kept = saved.expect("save");
+    if kept.page == page && kept.sync == SyncState::Unsynced {
+        choose(world, device, (chapter, page));
+    }
 }
 
 async fn finish(world: &mut World, device: usize) {

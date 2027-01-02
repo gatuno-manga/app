@@ -184,7 +184,7 @@ fn a_chapter_of_images_has_its_pages_and_their_files_load() {
         let next = found.chapter.neighbours.expect("neighbours").next;
         assert_eq!(next, Some(chapter(2)));
         let pages = pages_of(found.content);
-        assert_eq!(pages.len(), 2);
+        assert_eq!(pages.len(), 3);
         let metadata = pages[0].metadata.as_ref().expect("metadata");
         assert_eq!((metadata.width, metadata.height), (800, 1200));
         let page = app.images.page(PageResource {

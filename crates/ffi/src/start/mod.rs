@@ -564,7 +564,9 @@ fn downloads_object(
 
 fn progress_object(each: &Order<'_>, built: &Capabilities) -> progress::Progress {
     let gate = each.gate_for("progress");
-    progress::Progress::build(gate, built.store.database(), built.session.inner())
+    let stored = (built.store.database(), built.session.inner());
+    let signalled = (built.http.inner(), built.device.inner());
+    progress::Progress::build(gate, stored, signalled)
 }
 
 fn domains(built: &Capabilities, each: &Order<'_>, home: &Home) -> Domains {

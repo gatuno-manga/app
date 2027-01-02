@@ -53,18 +53,22 @@ class ReaderViewModelNavigationTest {
         assertNull(viewModel.destination)
         saving.complete(Unit)
         assertEquals(NEXT, viewModel.destination)
+        // What waits is sent as the chapter is left, once its end is stored (`SYNC-C13`).
+        assertEquals(listOf("markFinished", "leave"), commands)
     }
 
     /** Going back from the page a chapter opened at is saved only when that page was told (#941). */
     @Test
-    fun `the page the chapter opened at is reported once, and does not become the saved page`() {
+    fun `the page the chapter opened at is reported once, and is the saved page, as the one it is moved to`() {
         val saved = SavedStateHandle(mapOf("chapterId" to CHAPTER))
 
         ReaderViewModel(core, saved.screenInputs<ReaderRoute>())
+        assertEquals(11L, saved.get<Long>("page"))
+        // The object moves the chapter: after process death it opens there (#943).
         screen.script.state = ReaderState.Loaded(between(startPage = 3))
 
         assertEquals(listOf(Command("pageVisible", listOf(11u))), screen.script.commands)
-        assertNull(saved.get<Long>("page"))
+        assertEquals(3L, saved.get<Long>("page"))
     }
 
     @Test
@@ -93,13 +97,24 @@ class ReaderViewModelNavigationTest {
     }
 
     @Test
-    fun `previous leaves at once and marks nothing`() {
+    fun `previous leaves at once, marks nothing and sends what waits`() {
         val viewModel = viewModel()
 
         viewModel.previous()
 
         assertEquals(PREVIOUS, viewModel.destination)
-        assertEquals(emptyList<String>(), commands)
+        assertEquals(listOf("leave"), commands)
+    }
+
+    @Test
+    fun `a scroll is told to the object, and none once a neighbour was asked for`() {
+        val viewModel = viewModel()
+
+        viewModel.scrolled()
+        viewModel.previous()
+        viewModel.scrolled()
+
+        assertEquals(listOf("scrolled", "leave"), commands)
     }
 
     @Test
@@ -138,13 +153,13 @@ class ReaderViewModelNavigationTest {
         viewModel.next()
         saving.complete(Unit)
 
-        assertEquals(listOf("markFinished"), commands)
+        assertEquals(listOf("markFinished", "leave"), commands)
         assertEquals(NEXT, viewModel.destination)
         viewModel.left()
         viewModel.next()
         viewModel.previous()
         assertNull(viewModel.destination)
-        assertEquals(listOf("markFinished"), commands)
+        assertEquals(listOf("markFinished", "leave"), commands)
     }
 
     @Test
@@ -157,7 +172,7 @@ class ReaderViewModelNavigationTest {
         viewModel.pageVisible(3)
         viewModel.previous()
 
-        assertEquals(listOf("pageVisible"), commands)
+        assertEquals(listOf("leave", "pageVisible", "leave"), commands)
         assertEquals(PREVIOUS, viewModel.destination)
     }
 
@@ -169,7 +184,7 @@ class ReaderViewModelNavigationTest {
         viewModel.next()
         viewModel.pageVisible(5)
 
-        assertEquals(listOf("pageVisible", "markFinished"), commands)
+        assertEquals(listOf("pageVisible", "markFinished", "leave"), commands)
     }
 
     @Test

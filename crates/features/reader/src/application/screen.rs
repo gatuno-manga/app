@@ -8,17 +8,19 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use gatuno_core::ChapterId;
-use gatuno_progress::ChapterProgress;
+use gatuno_progress::{ChapterProgress, Elsewhere};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
+use tokio::time::Instant;
 
+use crate::application::follow::{self, Open};
 use crate::application::live::{Live, Refresh, Update, keep};
 use crate::application::reporting::{Finished, Finishing, Flusher, Reporter};
 use crate::application::session::{Ports, Session, Unopened};
 use crate::domain::{
-    DocumentError, ImageSource, Loaded, Offline, PageError, Place, Reach, Source, StartAt, State,
-    Watcher,
+    ContentType, DocumentError, Following, ImageSource, Loaded, Offline, PageError, Place,
+    ProgressLog, Reach, Source, StartAt, State, Watcher,
 };
 
 /// What a screen is built from: the chapter and the page of the destination.
@@ -62,6 +64,8 @@ struct Current {
     load: Option<JoinHandle<()>>,
     /// What keeps the open chapter true (`live`).
     live: Option<JoinHandle<()>>,
+    /// What takes the server's position of the open chapter (`follow`).
+    follow: Option<JoinHandle<()>>,
     /// Why the load in flight started; none once it published. A load that waits for the server
     /// to answer again is not in flight.
     loading: Option<Trigger>,
@@ -84,6 +88,8 @@ impl Current {
         load.iter().for_each(JoinHandle::abort);
         let live = self.live.take();
         live.iter().for_each(JoinHandle::abort);
+        let follow = self.follow.take();
+        follow.iter().for_each(JoinHandle::abort);
     }
 
     fn close(&mut self, epoch: &watch::Sender<u64>) {
@@ -135,6 +141,7 @@ impl Screen {
             reporter: None,
             load: None,
             live: None,
+            follow: None,
             loading: None,
             tries: None,
             phase: Phase::Open,
@@ -207,6 +214,19 @@ impl Screen {
             Some(each) => each.wait().await,
             None => Finished::Nothing,
         }
+    }
+
+    /// The user scrolled or zoomed the open chapter: no position of another device moves it
+    /// from now on (`READ-C31`). A page that becomes visible says so by itself.
+    pub fn scrolled(&self) {
+        when_open(&self.shared, |current| touch(current));
+    }
+
+    /// The reader is left for another chapter, with the object kept for the way back: nothing
+    /// moves this one any more, and what waits is sent at once (`SYNC-C13`).
+    pub fn leave(&self) {
+        let shared = &self.shared;
+        when_open(shared, |current| left(shared, current));
     }
 
     /// The page the reader is on: the one the object opened at (the kept page when the
@@ -355,6 +375,33 @@ fn seen(current: &Current, first: Place, last: Place) {
         .for_each(|each| each.seen(first, last));
 }
 
+fn touch(current: &Current) {
+    current.reporter.iter().for_each(Reporter::touch);
+}
+
+fn left(shared: &Shared, current: &Current) {
+    touch(current);
+    send_after(shared, current.reporter.as_ref().map(Reporter::flusher));
+}
+
+/// Asks for a send once what was reported so far is saved.
+fn send_after(shared: &Shared, flusher: Option<Flusher>) {
+    let log = Arc::clone(&shared.ports.progress);
+    shared.runtime.spawn(send(log, flusher));
+}
+
+async fn send(log: Arc<dyn ProgressLog>, flusher: Option<Flusher>) {
+    waited(flusher).await;
+    log.send_now();
+}
+
+/// Starts the run beside an opened chapter, once its opening row is saved, so that the run
+/// carries it.
+async fn open_run(log: Arc<dyn ProgressLog>, flusher: Flusher) {
+    flusher.wait().await;
+    log.opened();
+}
+
 /// Starts the end of the open chapter, in one step with the handle that waits for it.
 fn finishing(shared: &Shared) -> Option<Finishing> {
     let current = locked(&shared.current);
@@ -371,7 +418,13 @@ async fn waited(flusher: Option<Flusher>) {
 }
 
 fn close(shared: &Shared) {
-    when_open(shared, |current| current.close(&shared.epoch));
+    when_open(shared, |current| closed(shared, current));
+}
+
+fn closed(shared: &Shared, current: &mut Current) {
+    let flusher = current.reporter.as_ref().map(Reporter::flusher);
+    current.close(&shared.epoch);
+    send_after(shared, flusher);
 }
 
 const fn bump(epoch: &mut u64) {
@@ -421,6 +474,8 @@ fn start_load(shared: &Arc<Shared>, current: &mut Current, trigger: Trigger) {
 /// with the load it belongs to: a Retry and the close abort it.
 async fn load(shared: Arc<Shared>, (generation, trigger): (u64, Trigger), start: Start) {
     let reach = shared.ports.server.watch();
+    // Before the kept row is read: a position that arrives between the two is told.
+    let following = shared.ports.progress.follow(&start.chapter);
     let opening = opening_of(&shared.ports, &start).await;
     let found = Session::open(shared.ports.clone(), &start.chapter, opening).await;
     let offline = matches!(found, Err(Unopened::Offline));
@@ -428,6 +483,7 @@ async fn load(shared: Arc<Shared>, (generation, trigger): (u64, Trigger), start:
         generation,
         trigger,
         found,
+        following,
     };
     publish(&shared, outcome);
     if offline && armed(trigger, reach.current()) {
@@ -478,6 +534,7 @@ struct Outcome {
     generation: u64,
     trigger: Trigger,
     found: Result<Session, Unopened>,
+    following: Option<Box<dyn Following>>,
 }
 
 /// Where a load opens the chapter: at the page given, else where `progress` has it, read off
@@ -505,13 +562,21 @@ fn apply(shared: &Arc<Shared>, current: &mut Current, outcome: Outcome) {
         current.loading = None;
         let state = settle(shared, current, outcome);
         shared.state.send_replace(state);
+        send_without_chapter(shared, current);
+    }
+}
+
+/// Without a chapter there is no run of its own: what an earlier one left is sent.
+fn send_without_chapter(shared: &Shared, current: &Current) {
+    if current.session.is_none() {
+        send_after(shared, None);
     }
 }
 
 fn settle(shared: &Arc<Shared>, current: &mut Current, outcome: Outcome) -> State {
     let tries = current.tries.take();
     match outcome.found {
-        Ok(session) => adopt(shared, current, session),
+        Ok(session) => adopt(shared, current, (session, outcome.following)),
         Err(Unopened::NotReady(reason)) => State::NotReady(reason),
         Err(Unopened::Failed(code)) => State::Failed(code),
         Err(Unopened::Offline) => offline(current, counted(outcome.trigger, tries)),
@@ -533,7 +598,11 @@ fn counted(trigger: Trigger, before: Option<Offline>) -> Offline {
     }
 }
 
-fn adopt(shared: &Arc<Shared>, current: &mut Current, session: Session) -> State {
+fn adopt(
+    shared: &Arc<Shared>,
+    current: &mut Current,
+    (session, following): (Session, Option<Box<dyn Following>>),
+) -> State {
     let loaded = session.loaded().clone();
     current.reporter = Some(Reporter::start(
         &shared.ports.progress,
@@ -556,7 +625,63 @@ fn adopt(shared: &Arc<Shared>, current: &mut Current, session: Session) -> State
     let keeping = keep(live, move |update| live_update(&sink, generation, &update));
     current.live = Some(shared.runtime.spawn(keeping));
     current.session = Some(Arc::new(session));
+    sync_beside(shared, current, (loaded.content_type, following));
     State::Loaded(loaded)
+}
+
+/// A chapter with pages is followed, and a run starts beside it (`READ-C31`). For a document
+/// nothing is asked and nothing moves: what an earlier chapter left is sent.
+fn sync_beside(
+    shared: &Arc<Shared>,
+    current: &mut Current,
+    (content, following): (ContentType, Option<Box<dyn Following>>),
+) {
+    let flusher = current.reporter.as_ref().map(Reporter::flusher);
+    if content == ContentType::Document {
+        send_after(shared, flusher);
+        return;
+    }
+    let open = match current.start.page {
+        Some(_) => Open::AtGivenPage,
+        None => Open::Since(Instant::now()),
+    };
+    current.follow = following.map(|each| listen(shared, (current.generation, open), each));
+    if let Some(flusher) = flusher {
+        let log = Arc::clone(&shared.ports.progress);
+        shared.runtime.spawn(open_run(log, flusher));
+    }
+}
+
+fn listen(
+    shared: &Arc<Shared>,
+    chapter: (u64, Open),
+    following: Box<dyn Following>,
+) -> JoinHandle<()> {
+    let sink = Arc::clone(shared);
+    let take = move |news| server_position(&sink, chapter, news);
+    shared.runtime.spawn(follow::follow(following, take))
+}
+
+/// A position of the server for the chapter of the load `chapter`. Under the lock the moves are
+/// reported under, so it is taken before a move of the user or not at all.
+fn server_position(shared: &Shared, chapter: (u64, Open), news: Elsewhere) {
+    when_open(shared, |current| {
+        take_position(shared, current, (chapter, news));
+    });
+}
+
+fn take_position(
+    shared: &Shared,
+    current: &Current,
+    ((generation, open), news): ((u64, Open), Elsewhere),
+) {
+    let reporter = current.reporter.as_ref();
+    let Some(reporter) = reporter.filter(|_| current.generation == generation) else {
+        return;
+    };
+    shared
+        .state
+        .send_if_modified(|state| follow::apply(state, (open, reporter), news));
 }
 
 /// Puts what the live task found in the state of the chapter, unless the chapter was loaded again.

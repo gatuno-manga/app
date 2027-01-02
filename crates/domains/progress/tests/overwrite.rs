@@ -331,8 +331,12 @@ async fn seen_releases_only_what_was_given() {
     nothing_of_it_is_sent(&world, &api).await;
     told(&mut reader, 8).await;
     reader.seen();
+    // The move made while the reader had something to see was not kept.
     synced(&world).await;
-    assert_eq!(api.page(1), Some(5));
+    assert_eq!(api.page(1), Some(8));
+    drop(world.save(1, 6));
+    synced(&world).await;
+    assert_eq!(api.page(1), Some(6));
 }
 
 /// The newest of the positions that came before the reader looked.

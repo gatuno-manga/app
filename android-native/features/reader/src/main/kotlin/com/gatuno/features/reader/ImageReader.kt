@@ -79,7 +79,7 @@ internal fun ImageReader(
         val state = rememberReaderState(chapter, pages.zoom)
         state.fling.decay = rememberSplineBasedDecay()
         state.lay(column, ReaderView(chapter.startPage.toInt(), screen, base))
-        Follow(state, pages.loader, events.onPageVisible)
+        Follow(state, pages.loader, events)
         val scope = rememberCoroutineScope()
         val current by rememberUpdatedState(state)
         val zooming = remember(pages.zoom) { Zooming(scope, pages.zoom) { current } }
@@ -133,10 +133,12 @@ private fun shapeOf(
 private fun Follow(
     state: ImageReaderState,
     loader: PageLoader,
-    onPageVisible: (Int) -> Unit,
+    events: ReaderContentEvents,
 ) {
-    val report by rememberUpdatedState(onPageVisible)
+    val report by rememberUpdatedState(events.onPageVisible)
+    val scrolled by rememberUpdatedState(events.onScrolled)
     LaunchedEffect(state, loader) {
+        var told = false
         snapshotFlow {
             val place = state.list.firstVisibleItemIndex to state.list.firstVisibleItemScrollOffset
             Triple(state.version, loader.arrivals, place)
@@ -144,7 +146,13 @@ private fun Follow(
             val (index, offset) = place
             val column = state.column ?: return@collect
             loader.want(column.around(column.scrollOf(index, offset)))
-            state.observe { at, scroll -> shownAll(at, scroll, loader) }?.let(report)
+            val page = state.observe { at, scroll -> shownAll(at, scroll, loader) }
+            // Before the page, so that a scroll that stays on its page is told too.
+            if (!told && state.userMoved) {
+                told = true
+                scrolled()
+            }
+            page?.let(report)
             val speed = state.fling.takeCut()
             if (speed != 0f) launch { state.list.scroll { with(state.fling) { performFling(speed) } } }
         }

@@ -25,12 +25,14 @@ import com.gatuno.featureapi.window.HideSystemBars
  * What the content of a chapter is given to plug into the frame (`READ-C9`). The frame already
  * toggles the bars on a single tap of anything the content does not handle. A content that takes
  * double taps uses `Modifier.readerTaps(onTap, onDoubleTap)` where it takes them, so the single
- * tap waits for the double-tap timeout. [onPageVisible] says which page is on screen.
+ * tap waits for the double-tap timeout. [onPageVisible] says which page is on screen, and
+ * [onScrolled] that the user moved the content, also when the page stays the same.
  */
 @Immutable
 internal data class ReaderContentEvents(
     val onTap: () -> Unit,
     val onPageVisible: (Int) -> Unit,
+    val onScrolled: () -> Unit = {},
 )
 
 @Composable
@@ -44,10 +46,14 @@ internal fun ReaderContent(
     var page by rememberSaveable(chapter.chapterId.value, chapter.startPage.toInt()) { mutableStateOf<Int?>(null) }
     val toggle = { barsShown = !barsShown }
     val events =
-        ReaderContentEvents(toggle) {
-            page = it
-            actions.onPageVisible(it)
-        }
+        ReaderContentEvents(
+            onTap = toggle,
+            onPageVisible = {
+                page = it
+                actions.onPageVisible(it)
+            },
+            onScrolled = actions.onScrolled,
+        )
     // With no bar of the reader there is none of the system either (the immersive frames of #472).
     if (!barsShown) HideSystemBars()
     Box(Modifier.fillMaxSize()) {

@@ -109,6 +109,15 @@ enum Arrival {
     Arrived,
 }
 
+/// Whether the user moved in the chapter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum User {
+    /// The chapter is as it was shown.
+    Still,
+    /// The user moved, scrolled or left.
+    Moved,
+}
+
 /// Whether the end of the chapter waits to be stored, which no page may undo.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Ending {
@@ -172,6 +181,8 @@ struct Queue {
     /// The page the chapter was opened at.
     opened_at: u32,
     arrival: Arrival,
+    /// Whether the user did something with the chapter: nothing moves it from then on.
+    user: User,
     ending: Ending,
     /// What the store refused last, until something else is to be stored.
     missed: Option<Job>,
@@ -209,6 +220,7 @@ impl Queue {
             place: work.reached.page,
             opened_at: work.reached.page,
             arrival: Arrival::Underway,
+            user: User::Still,
             ending: Ending::Not,
             missed: None,
             retry: Retry::Not,
@@ -290,6 +302,26 @@ impl Reporter {
         let (done, answer) = oneshot::channel();
         start(&self.inner, |queue| end(queue, self.inner.end, done));
         Finishing { answer }
+    }
+
+    /// Whether the user moved in the chapter.
+    #[must_use]
+    pub fn user(&self) -> User {
+        locked(&self.inner.queue).user
+    }
+
+    /// The user scrolled or left the chapter, whatever page is on the screen.
+    pub fn touch(&self) {
+        locked(&self.inner.queue).user = User::Moved;
+    }
+
+    /// The chapter is shown at `page` instead, which is no move: a newer position of another
+    /// device. The screen of a text chapter reports its place there once more; that of an image
+    /// chapter reports only the moves after it.
+    pub fn moved_to(&self, page: u32) {
+        let arrival = arrival_after_a_jump(self.inner.text.as_deref());
+        move_to(&mut locked(&self.inner.queue), page, arrival);
+        self.inner.current.store(page, Ordering::Release);
     }
 
     /// The page the reader is on.
@@ -381,6 +413,20 @@ const fn end_of(content: ContentType, last: Option<u32>) -> Option<Job> {
     }
 }
 
+/// The screen of a text chapter is yet to arrive where it was moved to.
+fn arrival_after_a_jump(text: Option<&TextPosition>) -> Arrival {
+    text.map_or(Arrival::Arrived, |_| Arrival::Underway)
+}
+
+/// Makes `page` the one the chapter is shown at; see [`Reporter::moved_to`].
+const fn move_to(queue: &mut Queue, page: u32, arrival: Arrival) {
+    queue.place = page;
+    queue.opened_at = page;
+    queue.top = None;
+    queue.told = TextReach::Partly;
+    queue.arrival = arrival;
+}
+
 /// Makes `page`, when there is one, the current page and queues it when it is a move.
 fn record(inner: &Arc<Inner>, page: Option<u32>) {
     if let Some(reached) = page {
@@ -396,8 +442,23 @@ fn step(inner: &Inner, queue: &mut Queue, page: u32) -> Option<Work> {
     }
     inner.current.store(page, Ordering::Release);
     let job = moved(queue, page, inner.last).filter(|_| inner.last.is_some())?;
+    note_move(queue, job);
     queue.furthest = queue.furthest.max(Some(page));
     begin_with(queue, job)
+}
+
+/// A move of an image chapter is the user's.
+const fn note_move(queue: &mut Queue, job: Job) {
+    if matches!(job, Job::Move(_)) {
+        queue.user = User::Moved;
+    }
+}
+
+/// So is a scroll of a text chapter.
+fn note_scroll(queue: &mut Queue, top: Top) {
+    if top == Top::Scrolled {
+        queue.user = User::Moved;
+    }
 }
 
 /// Takes in what the screen shows, when it stands for something: the place at its top and
@@ -418,7 +479,9 @@ fn glance(inner: &Inner, queue: &mut Queue, (top, seen): (Place, Seen)) -> Optio
     let job = if queue.arrival == Arrival::Underway {
         arrive(queue, seen)
     } else {
-        read_on(queue, seen, top_of(before, top))
+        let scroll = top_of(before, top);
+        note_scroll(queue, scroll);
+        read_on(queue, seen, scroll)
     };
     told(queue, job, seen).and_then(|job| begin_with(queue, job))
 }
@@ -508,6 +571,7 @@ fn end(queue: &mut Queue, job: Option<Job>, done: oneshot::Sender<Finished>) -> 
         return None;
     };
     queue.finishing.push(done);
+    queue.user = User::Moved;
     queue.ending = Ending::Waiting;
     begin_with(queue, job)
 }

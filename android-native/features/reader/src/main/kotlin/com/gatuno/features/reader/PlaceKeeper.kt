@@ -62,6 +62,8 @@ internal enum class Moved {
 internal data class Inputs(
     /** What the items are drawn with. A change of it lays the text out again. */
     val look: TextLook,
+    /** The place the chapter opens at. A change of it is the object moving the chapter (#943). */
+    val start: TextSpot,
     val gap: (Int) -> Int,
     val pending: (Int) -> Boolean,
     val report: (first: TextSpot, last: TextSpot, moved: Moved) -> Unit,
@@ -74,10 +76,27 @@ internal data class PlaceView(
     val anchor: MutableState<Anchor>,
 )
 
+/**
+ * The object moved the chapter (#943): it is shown at [start] and told there once more, as it was
+ * when it opened. A screen built again keeps the place it had.
+ */
+private fun PlaceView.moveTo(
+    start: TextSpot,
+    pages: TextPages,
+) {
+    val before = pages.openedAt
+    pages.openedAt = start
+    if (before == null || before == start) return
+    anchor.value = Anchor.opening(start)
+    pages.placed = false
+    pages.wholeTold = false
+}
+
 private data class Sample(
     val scrolling: Boolean,
     val position: Pair<Int, Int>,
     val look: TextLook,
+    val start: TextSpot,
     val viewport: IntSize,
     val sizes: Map<Int, Int>,
     val pending: Boolean,
@@ -125,6 +144,7 @@ internal class PlaceKeeper(
             scrolling = list.isScrollInProgress,
             position = position,
             look = now.look,
+            start = now.start,
             viewport = list.layoutInfo.viewportSize,
             sizes = items.associate { it.index to it.size },
             pending = items.any { now.pending(it.index) },
@@ -137,6 +157,7 @@ internal class PlaceKeeper(
     private suspend fun CoroutineScope.take(sample: Sample) {
         // Nothing is measured yet, or there is no text to keep a place in.
         if (sample.sizes.isEmpty() || view.map.isEmpty) return
+        view.moveTo(sample.start, pages)
         val running = scroll
         when {
             sample.scrolling -> follow(running ?: begin())
@@ -161,6 +182,7 @@ internal class PlaceKeeper(
     ): Boolean =
         before == null ||
             before.look != now.look ||
+            before.start != now.start ||
             before.viewport != now.viewport ||
             now.sizes.any { (index, size) -> before.sizes[index]?.let { it != size } == true }
 

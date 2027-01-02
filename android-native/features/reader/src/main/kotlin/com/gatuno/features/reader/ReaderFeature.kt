@@ -81,6 +81,7 @@ private fun actionsOf(
     onPrevious = viewModel::previous,
     onNext = viewModel::next,
     onPageVisible = viewModel::pageVisible,
+    onScrolled = viewModel.scrolled,
 )
 
 /**

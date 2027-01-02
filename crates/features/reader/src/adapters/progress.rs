@@ -5,13 +5,13 @@ use std::sync::Arc;
 use gatuno_content::ChapterKind;
 use gatuno_core::ChapterId;
 use gatuno_progress::{
-    ChapterProgress, ChapterRef, Completion, Operation, Progress, Save, Target, WriteError,
-    counts_as_read,
+    ChapterProgress, ChapterRef, Completion, Opening, Operation, Progress, Save, Target,
+    WriteError, counts_as_read,
 };
 
 use crate::domain::{
-    ContentType, Opened, ProgressLog, ProgressWriter, Reached, ReadState, ReportFailure, Source,
-    TextReach,
+    ContentType, Following, News, Opened, ProgressLog, ProgressWriter, Reached, ReadState,
+    ReportFailure, Source, TextReach,
 };
 
 /// Reports to [`Progress`].
@@ -39,6 +39,32 @@ impl ProgressLog for StoredReports {
     fn kept(&self, chapter: &ChapterId) -> Option<ChapterProgress> {
         let scope = self.progress.scope();
         self.progress.progress(scope.user(), chapter).ok()?
+    }
+
+    fn follow(&self, chapter: &ChapterId) -> Option<Box<dyn Following>> {
+        let scope = self.progress.scope();
+        Some(Box::new(Followed(self.progress.follow(&scope, chapter))))
+    }
+
+    fn opened(&self) {
+        self.progress.opened();
+    }
+
+    fn send_now(&self) {
+        self.progress.send_now();
+    }
+}
+
+#[derive(Debug)]
+struct Followed(Opening);
+
+impl Following for Followed {
+    fn news(&mut self) -> News<'_> {
+        Box::pin(self.0.news())
+    }
+
+    fn seen(&mut self) {
+        self.0.seen();
     }
 }
 

@@ -29,6 +29,9 @@ internal class TextPages(
     /** The place the chapter was put at was reported already: a rebuilt screen does not again. */
     var placed = false
 
+    /** The place the object last opened the chapter at; none before the text was laid out. */
+    var openedAt: TextSpot? = null
+
     /** The whole text was on the screen and its end was told. */
     var wholeTold = false
 

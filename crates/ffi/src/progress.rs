@@ -4,10 +4,12 @@
 
 use std::sync::Arc;
 
-use gatuno_progress::Reading;
-use gatuno_store::Database;
-
+use gatuno_device::Device;
+use gatuno_http::Http;
+use gatuno_progress::{AppSignals, HttpSync, Reading, Syncing};
 use gatuno_session::Session;
+use gatuno_store::Database;
+use tokio::runtime::Handle;
 
 use crate::gate::Gate;
 
@@ -40,14 +42,26 @@ impl From<Reading> for CardReading {
 pub struct Progress {
     inner: Arc<gatuno_progress::Progress>,
     _gate: Gate,
+    /// The runs that start by themselves (#568), for as long as the object lives.
+    _syncing: Syncing,
 }
 
 impl Progress {
-    /// Builds the object over the crate's own.
-    pub(crate) fn build(gate: Gate, database: Arc<Database>, session: Arc<Session>) -> Self {
+    /// Builds the object over the crate's own and starts its triggers, on the runtime of the
+    /// caller.
+    pub(crate) fn build(
+        gate: Gate,
+        (database, session): (Arc<Database>, Arc<Session>),
+        (http, device): (Arc<Http>, Arc<Device>),
+    ) -> Self {
+        let signals = AppSignals::new(&session, &http, &device);
+        let inner = gatuno_progress::Progress::build(database, session);
+        let server = Arc::new(HttpSync::new(http));
+        let syncing = inner.start_sync(&Handle::current(), (server, Box::new(signals)));
         Self {
-            inner: Arc::new(gatuno_progress::Progress::build(database, session)),
+            inner: Arc::new(inner),
             _gate: gate,
+            _syncing: syncing,
         }
     }
 

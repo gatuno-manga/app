@@ -30,6 +30,8 @@ pub(super) struct Volatile {
     pub(super) openings: Arc<Openings>,
     /// Held by the run that is running.
     pub(super) turn: tokio::sync::Mutex<()>,
+    /// Held while a run stores an answer and tells the readers, and while a move is saved.
+    telling: Mutex<()>,
     refused: Mutex<Refused>,
     /// The marks the server failed on: they are sent after the others.
     failed: Mutex<HashSet<(UserKey, ChapterId)>>,
@@ -38,6 +40,11 @@ pub(super) struct Volatile {
 }
 
 impl Volatile {
+    /// Never held across an await, and never taken on the main thread.
+    pub(super) fn telling(&self) -> MutexGuard<'_, ()> {
+        self.telling.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     fn refused(&self) -> MutexGuard<'_, Refused> {
         self.refused.lock().unwrap_or_else(PoisonError::into_inner)
     }

@@ -68,8 +68,11 @@ internal class ImageReaderState(
 
     private var focal: Focal? = null
     private var seen: Int? = null
-    private var userMoved = false
+    private var movedUnseen = false
     private var moved = kept.moved
+
+    /** Whether the user moved or zoomed the pages, as far as [observe] has looked. */
+    val userMoved: Boolean get() = moved
     private var reported = kept.reported
     private var start = kept.start
 
@@ -93,7 +96,7 @@ internal class ImageReaderState(
         val scrolled = old?.let { scroll(it) }
         // A scroll that was not looked at yet is the user's, and it is not lost with the old column.
         if (scrolled != null && seen != null && scrolled != seen) {
-            userMoved = true
+            movedUnseen = true
             moved = true
         }
         if (jumps) jumpTo(view.opening)
@@ -106,7 +109,7 @@ internal class ImageReaderState(
         sideways.screen = view.screen
         place(next, target)
         seen = target
-        userMoved = userMoved || zoomed != null
+        movedUnseen = movedUnseen || zoomed != null
         // Read and written here, in a composition, which the count must not start again.
         Snapshot.withoutReadObservation { version++ }
     }
@@ -135,7 +138,7 @@ internal class ImageReaderState(
         start = page
         reported = page
         moved = false
-        userMoved = false
+        movedUnseen = false
     }
 
     /**
@@ -196,8 +199,8 @@ internal class ImageReaderState(
         shownAll: (PageColumn, Int) -> Boolean,
     ): Int? {
         val scrolled = scroll(at)
-        val user = userMoved || (seen != null && scrolled != seen)
-        userMoved = false
+        val user = movedUnseen || (seen != null && scrolled != seen)
+        movedUnseen = false
         seen = scrolled
         if (user) moved = true
         return when {

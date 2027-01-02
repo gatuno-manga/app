@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use gatuno_core::{ChapterId, ErrorCode};
 use gatuno_progress::{
     BatchAnswer, ChapterProgress, MarkOutcome, Progress, PullAnswer, PushAnswer, Scope, SyncError,
-    SyncFuture, SyncServer, UserKey,
+    SyncFuture, SyncServer, SyncState, UserKey,
 };
 use gatuno_store::Database;
 use tokio::task::yield_now;
@@ -164,7 +164,13 @@ impl Api {
         let scope = self.progress.scope();
         let who = number_of(scope.user());
         let saved = self.progress.save(&scope, &image((number, 10, page)));
-        saved.expect("save");
+        let kept = saved.expect("save");
+        // A move made while the reader had something to see is not kept.
+        let stored = kept.page == page && kept.sync == SyncState::Unsynced;
+        stored.then(|| self.chose((who, number), page));
+    }
+
+    fn chose(&self, (who, number): (usize, u32), page: u32) {
         let mut server = locked(&self.server);
         server.chosen.insert((who, number, page));
         server.unsent.insert((self.device, who, number), page);

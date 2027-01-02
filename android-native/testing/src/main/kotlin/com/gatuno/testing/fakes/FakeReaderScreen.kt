@@ -29,8 +29,9 @@ import kotlinx.coroutines.Deferred
 /**
  * A [ReaderScreen] with no Rust object behind it, over a [FakeScreenObject] a test reads (#474).
  * Set `script.state` to move the screen to another state; `script.commands` has `retry`,
- * `textVisible`, `markFinished`, `pageVisible` and `finish`, and `script.closed` tells the ViewModel
- * closed it. The page requests are apart, in [pageRequests], answered by [pageAnswer].
+ * `textVisible`, `markFinished`, `pageVisible`, `scrolled`, `leave` and `finish`, and
+ * `script.closed` tells the ViewModel closed it. The page requests are apart, in
+ * [pageRequests], answered by [pageAnswer].
  */
 @Suppress("TooManyFunctions") // one per method of the generated class
 open class FakeReaderScreen(
@@ -59,6 +60,10 @@ open class FakeReaderScreen(
     }
 
     override fun pageVisible(page: UInt) = script.command<Unit>("pageVisible", page)
+
+    override fun scrolled() = script.command<Unit>("scrolled")
+
+    override fun leave() = script.command<Unit>("leave")
 
     private val requests = mutableListOf<UInt>()
     private val reports = mutableListOf<Pair<String, UInt>>()

@@ -23,11 +23,21 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+
+/** Nothing moves the chapter from now on, and what waits of it is sent at once. */
+private fun leave(open: ReaderScreen) {
+    try {
+        open.leave()
+    } catch (_: ErrorCode) {
+        // The core refuses every command: there is nothing to send.
+    }
+}
 
 /** A neighbour the reader goes to: what the screen is asked to open, once. */
 data class Departure(
@@ -93,15 +103,38 @@ class ReaderViewModel(
             .catch { refusal -> if (refusal !is ErrorCode) throw refusal }
             .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private var departing = false
+
     // The first page an object is told of is the one its chapter opened at, so that going back
     // from it is saved (#941). It is told once, by the ViewModel that made the object; the list
     // reports the moves after it.
+    //
+    // The page the chapter is shown at is saved with the route, the one the object moves it to as
+    // well (#943): after process death the chapter opens there, and nothing moves it.
     init {
         viewModelScope.launch {
-            val chapter = state.filterIsInstance<ReaderState.Loaded>().first().chapter
-            val paged = chapter.contentType == ReaderContentType.IMAGE && chapter.pages.isNotEmpty()
-            if (paged) screen.command { it.screen.pageVisible(chapter.startPage) }
+            var told = false
+            state
+                .filterIsInstance<ReaderState.Loaded>()
+                .map { it.chapter }
+                .filter { it.pages.isNotEmpty() }
+                .distinctUntilChangedBy { it.startPage }
+                .collect { chapter ->
+                    if (!departing) savePage(chapter.startPage.toLong())
+                    if (!told && chapter.contentType == ReaderContentType.IMAGE) {
+                        screen.command { it.screen.pageVisible(chapter.startPage) }
+                    }
+                    told = true
+                }
         }
+    }
+
+    /**
+     * The user scrolled or zoomed the pages: a position of another device moves the chapter no
+     * more, also when the page on screen is still the same.
+     */
+    val scrolled: () -> Unit = {
+        if (!departing) screen.command { it.screen.scrolled() }
     }
 
     /** Loads the chapter again: after "not ready", a failure, or in the offline state. */
@@ -119,7 +152,6 @@ class ReaderViewModel(
     val leaving: StateFlow<Departure?> = departure.asStateFlow()
 
     private var marking = false
-    private var departing = false
 
     /**
      * The content shows [page]: it is reported to the object and saved with the route, so a rebuilt
@@ -147,6 +179,7 @@ class ReaderViewModel(
             } catch (_: ErrorCode) {
                 // Not stored, or the core refuses every command: the reader goes on either way.
             }
+            leave(it.screen)
             marking = false
             departure.value = Departure(neighbour.chapterId)
         }
@@ -157,6 +190,7 @@ class ReaderViewModel(
         val chapter = leavable() ?: return
         val neighbour = chapter.previous as? ReaderNeighbour.Available ?: return
         depart(chapter)
+        screen.command { leave(it.screen) }
         departure.value = Departure(neighbour.chapterId)
     }
 

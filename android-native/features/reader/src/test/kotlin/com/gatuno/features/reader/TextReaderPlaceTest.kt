@@ -85,6 +85,36 @@ class TextReaderPlaceTest {
         )
     }
 
+    /** The object moves the chapter to the position another device saved (`READ-C31`, #943). */
+    @Test
+    fun a_place_the_object_moves_to_is_shown_told_again_and_is_no_scroll() {
+        val blocks = paragraphs(40)
+        val harness = harness(blocks)
+        harness.show()
+        rule.onNodeWithText("Paragraph 20.", substring = true).assertDoesNotExist()
+
+        val moved = textChapter(blocks, place(20)).copy(startPage = 5u)
+        rule.runOnUiThread { harness.screen.script.state = ReaderState.Loaded(moved) }
+        rule.waitForIdle()
+
+        rule.onNodeWithText("Paragraph 20.", substring = true).assertIsDisplayed()
+        // It says where it put the chapter, which the object takes for no move.
+        assertEquals(2, harness.screen.reports.size)
+        assertEquals(
+            20u,
+            harness.screen.reports
+                .last()
+                .first.block,
+        )
+        assertTrue(
+            harness.screen.script.commands
+                .none { it.name == "pageVisible" || it.name == "scrolled" },
+        )
+
+        harness.scroll()
+        assertTrue(harness.screen.reports.size > 2)
+    }
+
     @Test
     fun a_chapter_opens_at_the_place_of_the_state() {
         val harness = harness(start = place(20))

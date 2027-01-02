@@ -41,7 +41,8 @@ impl Operation {
     /// and no request is made.
     ///
     /// Two runs at once take turns, so the saves of a chapter reach the server in their order.
-    /// What starts a run, and that a second one is skipped, is not decided here (#568).
+    /// What starts a run, and that no second one of a scope is started, is the triggers'
+    /// ([`Progress::start_sync`]).
     ///
     /// # Errors
     /// [`SyncError`]: a request that failed, or an answer that cannot be taken, stores nothing
@@ -98,6 +99,7 @@ async fn pull_only(operation: &Operation, server: &dyn SyncServer) -> Result<(),
 /// refused whole before it was looked at.
 const fn not_applied(error: SyncError) -> bool {
     match error {
+        SyncError::Throttled(_) => true,
         SyncError::Request(code) => matches!(
             code,
             ErrorCode::Offline
@@ -107,7 +109,6 @@ const fn not_applied(error: SyncError) -> bool {
                 | ErrorCode::NoAccess
                 | ErrorCode::NotFound
                 | ErrorCode::Validation
-                | ErrorCode::TooManyRequests
         ),
         _ => false,
     }
@@ -161,12 +162,22 @@ impl<'run> Run<'run> {
         self.requests = self.requests.saturating_add(1);
         let waiting = prepared.waiting.clone();
         let answered = self.answered((prepared, first), (&known, answer))?;
-        let applied = self
-            .operation
-            .progress()
+        self.take_in((&before, &waiting), answered)
+    }
+
+    /// Stores the answer and tells the readers in one step, as far as saves see it.
+    fn take_in(
+        &mut self,
+        asked: (&HashSet<u64>, &HashSet<ChapterId>),
+        answered: Answered,
+    ) -> Result<(), SyncError> {
+        let progress = self.operation.progress();
+        let telling = progress.volatile.telling();
+        let applied = progress
             .store
-            .store_answer(scope, &answered)?;
-        self.follow_up((&before, &waiting), (answered, applied));
+            .store_answer(self.operation.scope(), &answered)?;
+        self.follow_up(asked, (answered, applied));
+        drop(telling);
         Ok(())
     }
 
@@ -207,6 +218,7 @@ impl<'run> Run<'run> {
         let answered_for =
             |chapter: &ChapterId| applied.answered.contains(chapter) || !waiting.contains(chapter);
         openings.answered(scope, (before, answered_for));
+        openings.accepted(scope, (before, &applied.accepted));
         wake(progress, applied.changed);
         let adopted = applied.adopted.into_iter().map(first_time);
         self.queue.extend(adopted);

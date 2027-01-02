@@ -106,6 +106,9 @@ fn settle_row(
     if matches!(outcome, Outcome::Accepted(_) | Outcome::Conflict(_)) {
         applied.answered.insert(chapter.clone());
     }
+    if matches!(outcome, Outcome::Accepted(_)) {
+        applied.accepted.insert(chapter.clone());
+    }
     if settled.again == Again::Queue {
         applied.again.push(chapter.clone());
     }

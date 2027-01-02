@@ -19,7 +19,10 @@ type Told = Option<(u64, Elsewhere)>;
 enum Knowledge {
     /// Nothing: the server did not answer for the chapter yet.
     Nothing,
-    /// The server answered for it, and what it said was told.
+    /// The reader moved before any answer: it does not read from the server's position, until
+    /// the server accepts a save of it.
+    Blind,
+    /// The server answered for it before the reader moved, or accepted a save of it.
     Answered,
 }
 
@@ -59,11 +62,24 @@ impl Entry {
         self.learn(learned.unwrap_or(Knowledge::Nothing));
     }
 
-    /// Takes what is newer of what was known and `knowledge`.
-    fn learn(&mut self, knowledge: Knowledge) {
-        let answered = [self.knowledge, knowledge].contains(&Knowledge::Answered);
-        let learned = answered.then_some(Knowledge::Answered);
-        self.knowledge = learned.unwrap_or(Knowledge::Nothing);
+    /// An answer for a chapter makes it known, unless the reader moved before it came.
+    const fn learn(&mut self, knowledge: Knowledge) {
+        self.knowledge = match self.knowledge {
+            Knowledge::Nothing => knowledge,
+            kept => kept,
+        };
+    }
+
+    /// The reader moved.
+    const fn moved(&mut self) {
+        self.learn(Knowledge::Blind);
+    }
+
+    /// The server accepted a save of the chapter, sent while the openings `before` were there.
+    fn accept(&mut self, (before, accepted): (&HashSet<u64>, &HashSet<ChapterId>)) {
+        let mine = before.contains(&self.number) && accepted.contains(&self.chapter);
+        let known = mine.then_some(Knowledge::Answered);
+        self.knowledge = known.unwrap_or(self.knowledge);
     }
 
     /// The reader has the position of this number.
@@ -78,6 +94,12 @@ impl Entry {
         self.told = self.told.saturating_add(1);
         self.sender.send_replace(Some((self.told, position)));
     }
+}
+
+/// The reader of `entry` moved, when it is a reader of `chapter`.
+fn move_if(entry: &mut Entry, chapter: &ChapterId) {
+    let mine = entry.chapter == *chapter;
+    mine.then(|| entry.moved());
 }
 
 /// Takes the newest position of its chapter in `news`.
@@ -135,6 +157,33 @@ impl Openings {
         }
     }
 
+    /// Gives the openings of a guest to the user of `scope`, who signed in while reading.
+    fn adopt(&self, scope: &Scope) {
+        let mut entries = self.locked();
+        let signed_in = !scope.user().is_guest();
+        let guests = entries
+            .open
+            .iter_mut()
+            .filter(|entry| signed_in && entry.scope.user().is_guest());
+        guests.for_each(|entry| entry.scope = scope.clone());
+        drop(entries);
+    }
+
+    /// Whether a reader of `chapter` has something to see.
+    pub(super) fn is_waiting(&self, scope: &Scope, chapter: &ChapterId) -> bool {
+        self.held(scope).contains(chapter)
+    }
+
+    /// A move of `chapter` was saved.
+    pub(super) fn moved(&self, scope: &Scope, chapter: &ChapterId) {
+        self.each(scope, |entry| move_if(entry, chapter));
+    }
+
+    /// The server accepted a save of each chapter of `accepted`.
+    pub(super) fn accepted(&self, scope: &Scope, asked: (&HashSet<u64>, &HashSet<ChapterId>)) {
+        self.each(scope, |entry| entry.accept(asked));
+    }
+
     /// Runs `work` over the openings of the scope, under the lock.
     fn each(&self, scope: &Scope, work: impl FnMut(&mut Entry)) {
         let mut entries = self.locked();
@@ -168,6 +217,7 @@ impl Openings {
 
     /// The openings there are now: those a request that is about to be sent can answer for.
     pub(super) fn numbers(&self, scope: &Scope) -> HashSet<u64> {
+        self.adopt(scope);
         self.collect(scope, |entry| Some(entry.number))
     }
 
