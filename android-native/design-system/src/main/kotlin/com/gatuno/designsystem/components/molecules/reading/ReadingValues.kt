@@ -3,7 +3,7 @@ package com.gatuno.designsystem.components.molecules.reading
 import androidx.compose.runtime.Immutable
 
 // The values of the reading controls, in types of this module: the settings (#576) and the sheets of
-// the reader (#484) each map theirs to these, so a control knows neither of them nor the core.
+// the reader (#484) map those of the core to these (`designsystem.reading`), so a control knows none of them.
 
 /** The themes of the reader (`READ-C17`). [Standard] follows the theme of the app. */
 enum class ReadingTheme { Standard, Sepia, Cream, HighContrast }

@@ -9,6 +9,7 @@ import androidx.compose.ui.res.stringResource
 import com.gatuno.designsystem.components.templates.SubPage
 import com.gatuno.designsystem.components.templates.SubPageBar
 import com.gatuno.designsystem.components.templates.SubPageColumn
+import com.gatuno.designsystem.setting.FailedWrite
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.AppearanceRoute
 import com.gatuno.featureapi.screen.screenViewModel
