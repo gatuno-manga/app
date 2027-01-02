@@ -21,7 +21,7 @@ use gatuno_http::{Config, Http};
 use gatuno_preferences::SensitiveContent;
 use gatuno_session::{Credentials, SecretStore, Session, TestAuth, Token};
 use gatuno_store::{Database, Migrations};
-use gatuno_testkit::{FakeSecretStore, HttpMock, block_on};
+use gatuno_testkit::{FakeSecretStore, HttpMock, block_on, recorded_first, recorded_with};
 use serde_json::{Value, json};
 
 use common::{AKIRA, book_id, closed_port, get, page_json, serve, server, taken};
@@ -50,19 +50,35 @@ const EVERY_READ: [&str; 10] = [
 
 /// The chapter list of the book: `BookChaptersCursorPageDto` with one item.
 fn chapter_list(title: &str) -> Value {
-    let item = json!({"id": CHAPTER, "title": title, "index": 1, "languageCode": "pt-BR",
-                      "contentType": "text", "scrapingStatus": "ready"});
-    json!({"data": [item], "nextCursor": null, "hasNextPage": false,
-           "availableLanguages": ["pt-BR"]})
+    let item = recorded_first(
+        "chapters",
+        &json!({"id": CHAPTER, "title": title, "index": 1, "languageCode": "pt-BR",
+                      "contentType": "text", "scrapingStatus": "ready"}),
+    )
+    .expect("recorded");
+    recorded_with(
+        "chapters",
+        &json!({"data": [item], "nextCursor": null, "hasNextPage": false,
+           "availableLanguages": ["pt-BR"]}),
+    )
+    .expect("recorded")
+}
+
+fn chapter_json(title: &str) -> Value {
+    recorded_with(
+        "chapter-text",
+        &json!({"id": CHAPTER, "bookId": AKIRA, "title": title, "index": "1.00000",
+                         "languageCode": "pt-BR", "contentType": "text", "content": title,
+                         "contentFormat": "markdown", "scrapingStatus": "ready"}),
+    )
+    .expect("recorded")
 }
 
 /// A server with one book of the title, its one chapter, and the two lists.
 async fn serving(title: &str) -> HttpMock {
     let api = server().await;
     let book = common::fixture(AKIRA, title, ("manga", 1988, &[]));
-    let chapter = json!({"id": CHAPTER, "bookId": AKIRA, "title": title, "index": 1,
-                         "languageCode": "pt-BR", "contentType": "text", "content": title,
-                         "contentFormat": "markdown", "scrapingStatus": "ready"});
+    let chapter = chapter_json(title);
     let names = json!([{"id": common::ACTION, "name": title}]);
     for (route, body) in [
         (
@@ -363,9 +379,13 @@ async fn load_copy(run: &Run, copy: &Copy) {
     let pages: Vec<Value> = pages
         .map(|(url, number)| json!({"id": number, "index": number, "path": url}))
         .collect();
-    let chapter = json!({"id": CHAPTER, "bookId": AKIRA, "title": "T", "index": 1,
+    let chapter = recorded_with(
+        "chapter-images",
+        &json!({"id": CHAPTER, "bookId": AKIRA, "title": "T", "index": "1.00000",
                          "languageCode": "pt-BR", "contentType": "image",
-                         "scrapingStatus": "ready", "pages": pages});
+                         "scrapingStatus": "ready", "pages": pages}),
+    )
+    .expect("recorded");
     serve(&api, get("/books"), taken(&page_json(&books, total))).await;
     let route = format!("/chapters/{CHAPTER}");
     serve(&api, get(&route), taken(&chapter)).await;

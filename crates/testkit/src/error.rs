@@ -22,6 +22,9 @@ pub enum TestkitError {
     /// `architecture.toml` could not be read.
     #[error("architecture table error: {0}")]
     Table(#[from] gatuno_architecture::CheckError),
+    /// No recorded answer has this name, or the answer has no such field.
+    #[error("the api was not recorded to answer {0:?}")]
+    NotRecorded(String),
     /// The test session could not be set up.
     #[error("test session error")]
     Session,

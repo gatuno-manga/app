@@ -3,9 +3,9 @@
 
 use gatuno_home::domain::{State, Status, Visibility};
 use gatuno_preferences::SensitiveContent;
-use gatuno_testkit::HttpMock;
 use gatuno_testkit::wiremock::matchers::{method, path, query_param};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
+use gatuno_testkit::{HttpMock, recorded_with};
 use serde_json::{Value, json};
 
 use super::common::{
@@ -25,9 +25,13 @@ async fn filtering() -> HttpMock {
     let api = server().await;
     serve_lists(&api, &mixed(), &mixed()).await;
     for order_by in ["updatedAt", "createdAt"] {
-        let body = json!({
-            "data": safe(1, 3), "metadata": {"total": 3, "page": 1, "lastPage": 1}
-        });
+        let body = recorded_with(
+            "books",
+            &json!({
+                "data": safe(1, 3), "metadata": {"total": 3, "page": 1, "lastPage": 1}
+            }),
+        )
+        .expect("recorded");
         Mock::given(method("GET"))
             .and(path("/books"))
             .and(query_param("orderBy", order_by))

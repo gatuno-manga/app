@@ -10,27 +10,25 @@ pub mod common;
 use gatuno_content::{Content, ContentError, Loaded, Named, Origin};
 use gatuno_store::Database;
 use gatuno_testkit::wiremock::ResponseTemplate;
-use gatuno_testkit::{HttpMock, block_on};
+use gatuno_testkit::{HttpMock, block_on, recorded_first};
 use serde_json::{Value, json};
 
 use common::{ACTION, OTOMO, closed_port, get, serve, server, started, store, taken};
 
 type Answer = Result<Loaded<Vec<Named>>, ContentError>;
 
-/// The `Tag` entities of the api, in a bare array.
+/// Two tags of the api, in a bare array.
 fn tags_json() -> Value {
-    json!([
-        {"id": ACTION, "name": "Action", "altNames": null, "aliases": null, "description": null},
-        {"id": "5f1c1c52-0000-4000-8000-0000000000a2", "name": "Drama", "altNames": [],
-         "aliases": ["Dramatic"], "description": "Serious"}
-    ])
+    let drama = json!({"id": "5f1c1c52-0000-4000-8000-0000000000a2", "name": "Drama",
+        "aliases": ["Dramatic"], "description": "Serious"});
+    let tag = |changes: &Value| recorded_first("tags", changes).expect("recorded");
+    json!([tag(&json!({"id": ACTION, "name": "Action"})), tag(&drama)])
 }
 
-/// The `Author` entities of the api, in a bare array too.
+/// One author of the api, in a bare array too.
 fn authors_json() -> Value {
-    json!([
-        {"id": OTOMO, "name": "Otomo", "biography": null, "createdAt": "2024-05-06T07:08:09.000Z"}
-    ])
+    let otomo = json!({"id": OTOMO, "name": "Otomo"});
+    json!([recorded_first("authors", &otomo).expect("recorded")])
 }
 
 async fn server_with_lists(tags: &Value) -> HttpMock {

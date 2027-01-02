@@ -14,7 +14,10 @@ use gatuno_store::rusqlite::Connection;
 use gatuno_store::{Database, Migrations};
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, Request, Respond, ResponseTemplate};
-use gatuno_testkit::{FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store};
+use gatuno_testkit::{
+    FakeSecretStore, HttpMock, RefusedPort, block_on, in_memory_store, recorded_first,
+    recorded_with,
+};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
@@ -45,20 +48,27 @@ pub fn uuid(number: usize) -> String {
 }
 
 /// The request `number` of `user`, as `mapBookRequestToResponseDto` writes it.
+///
+/// # Panics
+/// When the recorded answer has no such field.
 #[must_use]
 pub fn entry(user: &str, number: usize) -> Value {
-    json!({
-        "id": uuid(number),
-        "userId": user,
-        "title": format!("Book {number}"),
-        "url": format!("https://books.example/{number}"),
-        "reason": null,
-        "status": "PENDING",
-        "adminId": null,
-        "rejectionMessage": null,
-        "createdAt": "2025-12-31T23:59:59.999Z",
-        "updatedAt": "2025-12-31T23:59:59.999Z",
-    })
+    recorded_first(
+        "requests",
+        &json!({
+            "id": uuid(number),
+            "userId": user,
+            "title": format!("Book {number}"),
+            "url": format!("https://books.example/{number}"),
+            "reason": null,
+            "status": "PENDING",
+            "adminId": null,
+            "rejectionMessage": null,
+            "createdAt": "2025-12-31T23:59:59.999Z",
+            "updatedAt": "2025-12-31T23:59:59.999Z",
+        }),
+    )
+    .expect("recorded")
 }
 
 /// The requests `numbers` of [`ANA`].
@@ -77,10 +87,13 @@ pub fn listed(entries: &[Value]) -> ResponseTemplate {
 }
 
 /// The 201 of a creation.
+///
+/// # Panics
+/// When the recorded answer has no such field.
 #[must_use]
 pub fn created() -> ResponseTemplate {
-    ResponseTemplate::new(201)
-        .set_body_json(json!({"id": CREATED, "message": "Book request submitted successfully"}))
+    let body = recorded_with("request-created", &json!({"id": CREATED}));
+    ResponseTemplate::new(201).set_body_json(body.expect("recorded"))
 }
 
 /// The page a request asks for.

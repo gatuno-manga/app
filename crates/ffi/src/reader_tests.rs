@@ -78,6 +78,8 @@ fn server(sent: &SentRequest) -> ReplyFuture {
     reply(StatusCode::NOT_FOUND, "text/plain", Bytes::new())
 }
 
+/// Written by hand, as the testkit is out of reach below `src/`: the fields of a chapter the app
+/// reads.
 fn serde_json_body() -> String {
     let pages = r#"[{"id":0,"index":0,"path":"/pages/a.png","metadata":{"width":800,"height":1200,"blurHash":"LEHV6n"}},{"id":1,"index":1,"path":"/pages/b.png"}]"#;
     format!(

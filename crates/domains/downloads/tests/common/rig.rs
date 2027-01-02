@@ -25,7 +25,7 @@ use gatuno_session::{Session, TestAuth};
 use gatuno_store::Database;
 use gatuno_testkit::wiremock::matchers::{method, path};
 use gatuno_testkit::wiremock::{Mock, ResponseTemplate};
-use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, HttpMock};
+use gatuno_testkit::{FakeBiometricPrompt, FakeSecretStore, HttpMock, recorded_with};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
@@ -426,6 +426,9 @@ pub fn on_runtime<T>(body: impl Future<Output = T>) -> T {
 
 /// The manifest of an image chapter, as `GET /chapters/:id` sends it: the pages are given as
 /// (url, size).
+///
+/// # Panics
+/// When the recorded answer has no such field.
 #[must_use]
 pub fn images(number: u32, book: &BookId, pages: &[(String, Option<u64>)]) -> Value {
     let ident: ChapterId = chapter(number);
@@ -437,9 +440,9 @@ pub fn images(number: u32, book: &BookId, pages: &[(String, Option<u64>)]) -> Va
                    "metadata": {"width": 800, "height": 1200, "sizeBytes": size}})
         })
         .collect();
-    json!({"id": ident.as_str(), "bookId": book.as_str(), "title": "c", "index": format!("{number}.00000"),
+    recorded_with("chapter-images", &json!({"id": ident.as_str(), "bookId": book.as_str(), "title": "c", "index": format!("{number}.00000"),
         "languageCode": "pt-BR", "contentType": "image", "scrapingStatus": "ready",
-        "pages": listed})
+        "pages": listed})).expect("recorded")
 }
 
 /// Mounts the manifest of a chapter.
