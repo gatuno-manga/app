@@ -140,8 +140,8 @@ fn manifest(ident: &str, pages: u32) -> Vec<u8> {
     let listed = (1..=pages).map(|index| (page(number, index), None));
     let mut body = images(number, &book(AKIRA), &listed.collect::<Vec<_>>());
     if pages == 0 {
-        body["data"]["contentType"] = "text".into();
-        body["data"]["content"] = "# Hi".into();
+        body["contentType"] = "text".into();
+        body["content"] = "# Hi".into();
     }
     body.to_string().into_bytes()
 }
