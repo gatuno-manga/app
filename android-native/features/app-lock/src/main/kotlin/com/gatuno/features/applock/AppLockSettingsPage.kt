@@ -14,6 +14,7 @@ import com.gatuno.designsystem.components.templates.SubPageColumn
 import com.gatuno.featureapi.ScreenContext
 import com.gatuno.featureapi.route.AppLockRoute
 import com.gatuno.featureapi.screen.screenViewModel
+import com.gatuno.featureapi.window.SecureWindow
 import com.gatuno.features.applock.components.organisms.AppLockActions
 import com.gatuno.features.applock.components.organisms.AppLockForm
 
@@ -22,6 +23,8 @@ import com.gatuno.features.applock.components.organisms.AppLockForm
 internal fun AppLockSettingsPage(context: ScreenContext) {
     val viewModel = screenViewModel<AppLockRoute, AppLockViewModel>(context.core, ::AppLockViewModel)
     val state by viewModel.state.collectAsState()
+    val secure by viewModel.secure.collectAsState(false)
+    if (secure) SecureWindow()
     val notices = remember { SnackbarHostState() }
     val actions =
         remember(viewModel) { AppLockActions(viewModel::turnLock, viewModel::allow, viewModel::choose) }

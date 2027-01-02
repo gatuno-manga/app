@@ -381,6 +381,27 @@ internal class ReturnGateTest {
         assertEquals(listOf(COVER), shownTexts())
     }
 
+    /** The value is stored on a thread of the core, so the app can be left between its prompt and the news of it. */
+    @Test
+    fun a_lock_that_is_told_on_after_leaving_holds_the_next_return_back() {
+        for (answer in listOf(Cover.LOCKED, Cover.CLEAR)) {
+            fixture.app.current = NAV
+            show()
+            openDialog()
+            // It stops with the lock off and is told of the lock only then.
+            leave()
+            comeBack()
+            assertNothingOfTheApp()
+
+            tell(answer)
+            val locked = answer == Cover.LOCKED
+            assertEquals(locked, COVER in shownTexts())
+            assertEquals(!locked, SCREEN in shownTexts() && DIALOG in shownTexts())
+            assertEquals("a frame of the other one", !locked, frames.any { SCREEN in it })
+            tell(Cover.CLEAR, CoverBasis.LockOff)
+        }
+    }
+
     /** The prompt of a change on the app lock page at most pauses the Activity under it. */
     @Test
     fun a_system_prompt_over_the_app_is_no_leaving() {

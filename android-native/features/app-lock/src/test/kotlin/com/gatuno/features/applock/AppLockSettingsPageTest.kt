@@ -1,5 +1,6 @@
 package com.gatuno.features.applock
 
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -96,7 +97,22 @@ class AppLockSettingsPageTest {
     @get:Rule
     val rule = createAndroidComposeRule<ComponentActivity>()
 
-    private val screen = FakeAppLockPage()
+    /** Turning the lock on ends when the test says so; the others answer at once. */
+    private class TurningOn : FakeAppLockPage() {
+        var stored = CompletableDeferred(Unit)
+
+        /** What the core holds, before its stream told it. */
+        var ahead: AppLockPageState? = null
+
+        override fun state(): AppLockPageState = ahead ?: super.state()
+
+        override suspend fun setLock(mode: LockMode) {
+            super.setLock(mode)
+            stored.await()
+        }
+    }
+
+    private val screen = TurningOn()
     private val core =
         FakeCore().apply {
             appLock =
@@ -383,6 +399,43 @@ class AppLockSettingsPageTest {
         rule.waitForIdle()
         rule.onNodeWithText(stringRes(text)).assertIsDisplayed()
         expireNotice()
+    }
+
+    private val secured
+        get() =
+            rule.activity.window.attributes.flags and FLAG_SECURE != 0
+
+    @Test
+    fun `the window is secure from the tap that turns the lock on`() {
+        show()
+        assertFalse(secured)
+        screen.stored = CompletableDeferred()
+        switchOf(LOCK).performClick()
+        rule.waitForIdle()
+        assertTrue("the change is under way", secured)
+
+        // Stored, and not yet told by the stream.
+        screen.ahead = locked
+        screen.stored.complete(Unit)
+        rule.waitForIdle()
+        assertTrue("between the two", secured)
+        screen.ahead = null
+        become(locked)
+        assertTrue(secured)
+        become(appLockPage())
+        assertFalse(secured)
+    }
+
+    @Test
+    fun `a lock that could not be turned on leaves the window as it was`() {
+        show()
+        screen.stored = CompletableDeferred()
+        switchOf(LOCK).performClick()
+        rule.waitForIdle()
+        assertTrue(secured)
+        screen.stored.completeExceptionally(AppLockChangeException.NotSaved())
+        rule.waitForIdle()
+        assertFalse(secured)
     }
 
     @Test

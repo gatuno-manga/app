@@ -242,7 +242,11 @@ fn a_replacement_that_did_not_end_locks_and_can_be_turned_off() {
         assert!(matches!(rig.stored().state(), LockState::StillLocked(_)));
         rig.port.answer(PromptOutcome::Success);
         page.change(Change::Lock(LOCK_OFF)).await.expect("off");
-        assert_eq!(rig.stored().state(), LockState::Disabled);
+        let stored = rig.stored();
+        assert_eq!(stored.state(), LockState::Disabled);
+        // A value that can be read is kept: the next lock takes a biometric alone again.
+        let denied = ProtectedRead::Value(DeviceCredential::Denied);
+        assert_eq!(stored.credential, denied);
     });
 }
 
