@@ -1,6 +1,7 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
+import dev.detekt.api.config
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtFile
 import org.jetbrains.kotlin.psi.KtNullableType
@@ -25,8 +26,8 @@ import org.jetbrains.kotlin.psi.psiUtil.collectDescendantsOfType
  * followed. One report per property.
  */
 class NoMutableDomainStateInViewModel(config: Config = Config.empty) :
-    DesignSystemRule(config, "NoMutableDomainStateInViewModel", "A ViewModel holds mutable Rust domain data.") {
-    private val domainPackages: List<String> = valueOrDefault("domainPackages", listOf("uniffi.gatuno", "com.gatuno.core"))
+    DesignSystemRule(config, "A ViewModel holds mutable Rust domain data.") {
+    private val domainPackages: List<String> by config(listOf("uniffi.gatuno", "com.gatuno.core"))
 
     override fun visitProperty(property: KtProperty) {
         super.visitProperty(property)

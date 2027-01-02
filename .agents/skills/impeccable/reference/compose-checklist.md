@@ -4,7 +4,7 @@ Replaces upstream's web-only slop detector (62 rules, CLI + hook). Run it by rea
 
 ## Theming and tokens
 - Hardcoded `Color(0x...)` / `Color.Red` in composables instead of `MaterialTheme.colorScheme` or the Gatuno color extension of the theme **[detekt: HardcodedColor]**.
-- Inline `TextStyle(fontSize = ..., fontWeight = ...)` instead of `MaterialTheme.typography` roles **[detekt: InlineTextStyle]**.
+- Inline `TextStyle(fontSize = ..., fontWeight = ...)` instead of `MaterialTheme.typography` roles **[detekt, `just kotlin-typed-lint`: design/no-inline-text-style]**.
 - Magic spacing numbers repeated across files instead of the shared spacing scale of the theme.
 - Gradients, shadows or `RoundedCornerShape(n)` with arbitrary `n` that differs per composable; use `MaterialTheme.shapes`.
 - Pure `Color.Black`/`Color.White` for surfaces or text instead of `surface`/`onSurface`; dark theme not checked.

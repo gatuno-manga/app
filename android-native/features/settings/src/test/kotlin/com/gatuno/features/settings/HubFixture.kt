@@ -69,7 +69,7 @@ private fun PushedPage(modifier: Modifier = Modifier) {
 
 /** The settings list over the fake core, in a back-stack entry of its own. */
 internal class HubFixture(
-    private val first: SettingsHubState = settingsHub(ana),
+    first: SettingsHubState = settingsHub(ana),
 ) {
     /** The screen objects the page asked for, in order. */
     val screens = mutableListOf<FakeSettingsHubScreen>()

@@ -109,6 +109,8 @@ internal fun ReaderFrame(
     val palette = theme.palette()
     SystemBarBackground(palette.background)
     ReaderThemed(palette) {
+        // The background of the page, not a control: there is no atom for a surface.
+        @Suppress("atoms-location/warning")
         Surface(
             modifier = modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background,

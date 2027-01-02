@@ -1,6 +1,6 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -11,7 +11,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * through a variable positionally is not seen, so pass it by name.
  */
 class MissingClickSemantics(config: Config = Config.empty) :
-    DesignSystemRule(config, "MissingClickSemantics", "A click modifier with no label, role or semantics.") {
+    DesignSystemRule(config, "A click modifier with no label, role or semantics.") {
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
         if (expression.calleeExpression?.text !in CLICK_MODIFIERS) return

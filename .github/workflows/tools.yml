@@ -22,13 +22,31 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
-
-      - uses: jaoppb/tools@v0.5.0
+        uses: actions/checkout@v7
         with:
-          version: v0.5.0
+          # A pull request's merge commit and its first parent, to see what it changes.
+          fetch-depth: 2
+
+      # A pull request is checked only for what it can break itself. When git cannot tell,
+      # the check runs.
+      - name: Decide whether the actions are checked
+        id: actions
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          check=true
+          if [ "$EVENT" = pull_request ] && git diff --quiet HEAD^1 HEAD -- .github tools.toml; then
+            check=false
+          fi
+          echo "check=$check" >> "$GITHUB_OUTPUT"
+
+      - uses: jaoppb/tools@3df7cefbc6f3e9e5b90af8f0b2b8a01d74388842 # v0.8.2
+        with:
+          version: v0.8.2
           check-issues: 'true'
           check-repo: 'true'
+          # [actions] of tools.toml. The latest majors are checked by actions-latest.yml.
+          check-actions: ${{ steps.actions.outputs.check }}
           # The default GITHUB_TOKEN (contents: read) cannot read merge settings,
           # so repo check would report a false "in sync". TOOLS_TOKEN is a
           # fine-grained PAT (Administration: read, Issues: read) kept as a repo
@@ -40,11 +58,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
-      - uses: jaoppb/tools@v0.5.0
+      - uses: jaoppb/tools@3df7cefbc6f3e9e5b90af8f0b2b8a01d74388842 # v0.8.2
         with:
-          version: v0.5.0
+          version: v0.8.2
 
       - name: Check the design context
         run: tools design check

@@ -68,6 +68,8 @@ fun DyslexiaPresetCard(
     }
 }
 
+// A sample of the font the preset turns on, so the font is its content.
+@Suppress("no-inline-text-style/error")
 @Composable
 private fun SampleTile(modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme

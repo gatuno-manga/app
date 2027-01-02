@@ -1,6 +1,6 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -11,7 +11,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * `size(someDp)`) are not seen. Atoms are exempt.
  */
 class SmallTapTarget(config: Config = Config.empty) :
-    DesignSystemRule(config, "SmallTapTarget", "A clickable sized below 48.dp.") {
+    DesignSystemRule(config, "A clickable sized below 48.dp.") {
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
         if (expression.calleeExpression?.text !in CLICK_MODIFIERS) return

@@ -23,8 +23,8 @@ fun idleProfile(identity: ProfileIdentity = ProfileIdentity.Loading) =
         avatarEnded = null,
         bannerEnded = null,
         failure = null,
-        avatarLimits = ProfileImageLimits(1024u, 85u),
-        bannerLimits = ProfileImageLimits(2048u, 85u),
+        avatarLimits = ProfileImageLimits(maxWidth = 1024u, jpegQuality = 85u),
+        bannerLimits = ProfileImageLimits(maxWidth = 2048u, jpegQuality = 85u),
     )
 
 /**

@@ -1,6 +1,6 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtCallExpression
 
 /**
@@ -10,7 +10,7 @@ import org.jetbrains.kotlin.psi.KtCallExpression
  * rule is an info: here every rule is an error (`maxIssues: 0`).
  */
 class RawMaterialWidgetOutsideAtoms(config: Config = Config.empty) :
-    DesignSystemRule(config, "RawMaterialWidgetOutsideAtoms", "A raw Material widget used outside atoms.") {
+    DesignSystemRule(config, "A raw Material widget used outside atoms.") {
     override fun visitCallExpression(expression: KtCallExpression) {
         super.visitCallExpression(expression)
         val name = expression.calleeExpression?.text

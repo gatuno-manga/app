@@ -1,6 +1,5 @@
 package com.gatuno.features.bookrequests.components.templates
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
@@ -37,6 +36,8 @@ internal fun RequestsPage(
     actions: @Composable RowScope.() -> Unit = {},
     content: @Composable BoxScope.() -> Unit,
 ) {
+    // The background of the page, not a control: there is no atom for a surface.
+    @Suppress("atoms-location/warning")
     Surface(modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         // The bar takes the top inset, and the shell the side of its rail.
         Column(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.End))) {

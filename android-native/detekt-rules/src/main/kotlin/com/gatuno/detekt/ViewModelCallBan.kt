@@ -1,6 +1,6 @@
 package com.gatuno.detekt
 
-import io.gitlab.arturbosch.detekt.api.Config
+import dev.detekt.api.Config
 import org.jetbrains.kotlin.psi.KtCallExpression
 import org.jetbrains.kotlin.psi.KtConstantExpression
 import org.jetbrains.kotlin.psi.KtLambdaExpression
@@ -13,9 +13,8 @@ import org.jetbrains.kotlin.psi.KtQualifiedExpression
  */
 abstract class ViewModelCallBan(
     config: Config,
-    id: String,
     description: String,
-) : DesignSystemRule(config, id, description) {
+) : DesignSystemRule(config, description) {
     /** True when [call], already known to sit in a ViewModel, is the banned one. */
     protected abstract fun isBanned(call: KtCallExpression): Boolean
 
@@ -34,13 +33,13 @@ abstract class ViewModelCallBan(
 
 /** `delay(...)` in a ViewModel. */
 class NoDelayInViewModel(config: Config = Config.empty) :
-    ViewModelCallBan(config, "NoDelayInViewModel", "A ViewModel calls delay.") {
+    ViewModelCallBan(config, "A ViewModel calls delay.") {
     override fun isBanned(call: KtCallExpression) = call.name() == "delay"
 }
 
 /** `withTimeout` and `withTimeoutOrNull` in a ViewModel. */
 class NoTimeoutInViewModel(config: Config = Config.empty) :
-    ViewModelCallBan(config, "NoTimeoutInViewModel", "A ViewModel sets a timeout.") {
+    ViewModelCallBan(config, "A ViewModel sets a timeout.") {
     override fun isBanned(call: KtCallExpression) = call.name() in setOf("withTimeout", "withTimeoutOrNull")
 }
 
@@ -51,7 +50,7 @@ class NoTimeoutInViewModel(config: Config = Config.empty) :
  * flagged. `flow.retry()` with no arguments (retries forever) is a known miss.
  */
 class NoRetryInViewModel(config: Config = Config.empty) :
-    ViewModelCallBan(config, "NoRetryInViewModel", "A ViewModel retries work itself.") {
+    ViewModelCallBan(config, "A ViewModel retries work itself.") {
     override fun isBanned(call: KtCallExpression): Boolean {
         if (call.name() !in setOf("retry", "retryWhen")) return false
         val forwards = call.isQualified() && call.lambdaArguments.isEmpty() && call.valueArguments.none { it.isLambdaOrNumber() }
@@ -70,7 +69,7 @@ class NoRetryInViewModel(config: Config = Config.empty) :
  * else's function) and Handler's `postDelayed` / `postAtTime`.
  */
 class NoTimerInViewModel(config: Config = Config.empty) :
-    ViewModelCallBan(config, "NoTimerInViewModel", "A ViewModel runs a timer.") {
+    ViewModelCallBan(config, "A ViewModel runs a timer.") {
     override fun isBanned(call: KtCallExpression): Boolean =
         when (call.name()) {
             "Timer", "CountDownTimer", "postDelayed", "postAtTime" -> true

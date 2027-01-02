@@ -1,16 +1,13 @@
-//! Generates the Compose theme from `.impeccable/design.json` and checks that
-//! the committed theme, `DESIGN.md` and the surface files agree with it.
+//! Checks that `.impeccable/design.json`, `DESIGN.md` and the surface files agree, and adds to
+//! the token file what `tools design generate` needs to write the Compose theme.
 
-pub mod colors;
 pub mod design_md;
-pub mod dimensions;
+pub mod enrich;
 pub mod error;
-pub mod generate;
 pub mod model;
 pub mod names;
 pub mod structure;
 pub mod surfaces;
-pub mod typography;
 
 use std::path::Path;
 
@@ -29,36 +26,21 @@ fn read(path: &Path) -> Result<String, TokenError> {
     })
 }
 
-/// Writes the generated Kotlin files under `root`.
+/// The token file text `tokens`, made from the design under `root`, with what the theme
+/// templates need.
 ///
 /// # Errors
 ///
-/// Returns [`TokenError`] when the design cannot be read, generated or written.
-pub fn write(root: &Path) -> Result<(), TokenError> {
-    let design = Design::load(&root.join(DESIGN_JSON))?;
-    generate::write_all(root, &generate::generate(&design)?)
-}
-
-fn stale(root: &Path, design: &Design) -> Result<Vec<String>, TokenError> {
-    let files = generate::generate(design)?;
-    Ok(files
-        .iter()
-        .filter(|file| read(&root.join(&file.path)).ok().as_deref() != Some(file.content.as_str()))
-        .map(|file| {
-            format!(
-                "{} is stale or missing: run `just design-tokens-gen` and commit it",
-                file.path.display()
-            )
-        })
-        .collect())
+/// Returns [`TokenError`] when the design cannot be read or lacks what a template needs.
+pub fn tokens_for_generation(root: &Path, tokens: &str) -> Result<String, TokenError> {
+    enrich::enrich(&Design::load(&root.join(DESIGN_JSON))?, tokens)
 }
 
 /// Runs every check; an empty list means the design context is consistent.
 ///
 /// # Errors
 ///
-/// Returns [`TokenError`] when a file cannot be read or the design cannot be
-/// generated.
+/// Returns [`TokenError`] when a file cannot be read or parsed.
 pub fn check(root: &Path) -> Result<Vec<String>, TokenError> {
     let path = root.join(DESIGN_JSON);
     let design = Design::load(&path)?;
@@ -70,7 +52,6 @@ pub fn check(root: &Path) -> Result<Vec<String>, TokenError> {
     if !found.is_empty() {
         return Ok(found);
     }
-    found.extend(stale(root, &design)?);
     found.extend(design_md::check(&design, &read(&root.join(DESIGN_MD))?));
     found.extend(surfaces::check(&design, root));
     Ok(found)

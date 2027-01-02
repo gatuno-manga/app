@@ -53,7 +53,6 @@ internal fun textLook(
     values: ReadingValues,
     palette: ReaderPalette,
 ): TextLook {
-    val size = values.number(ReadingNumber.FontSize).value ?: DEFAULT_SIZE
     val tenths = values.number(ReadingNumber.LineHeight).value ?: DEFAULT_LINE
     val body = bodyStyle(values, palette)
     val words = values.number(ReadingNumber.WordSpacing).value ?: 0
@@ -71,6 +70,8 @@ internal fun textLook(
     )
 }
 
+// The text of a book is drawn with the values the reader chose, which no token holds.
+@Suppress("no-inline-text-style/error")
 private fun bodyStyle(
     values: ReadingValues,
     palette: ReaderPalette,
@@ -89,6 +90,7 @@ private fun bodyStyle(
 }
 
 /** The mono of the design, which is 16 beside a body of 19, at any size of the body. */
+@Suppress("no-inline-text-style/error") // The reader's size.
 private fun codeStyle(body: TextStyle): TextStyle =
     GatunoTextStyles.mono.copy(
         color = body.color,
@@ -97,6 +99,7 @@ private fun codeStyle(body: TextStyle): TextStyle =
     )
 
 /** With the serif the titles keep the title family of the app; another font draws them too. */
+@Suppress("no-inline-text-style/error") // The reader's font.
 private fun TextStyle.ofTheReader(
     font: ReadingFont,
     body: TextStyle,

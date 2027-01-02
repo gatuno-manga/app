@@ -1,10 +1,12 @@
-//! The generator and the check over `tests/fixtures/small`, a one-of-each design.
+//! The check and the token enrichment over `tests/fixtures/small`, a one-of-each design. The
+//! Kotlin itself is written by `tools design generate` from `design/templates/`, and
+//! `tools design check` fails when a committed file differs from it.
 
 use std::error::Error;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use gatuno_design_tokens::generate::OUTPUT_DIR;
-use gatuno_design_tokens::{check, write};
+use gatuno_design_tokens::{check, tokens_for_generation};
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 type TestResult = Result<(), Box<dyn Error>>;
@@ -26,7 +28,7 @@ fn put(root: &Path, relative: &str, text: &str) -> TestResult {
 }
 
 /// A repository with one feature module, its surface, the shell surface and a
-/// font file, around the given design and document; the Kotlin is generated.
+/// font file, around the given design and document.
 fn repository(design: &str, document: &str) -> Result<TempDir, Box<dyn Error>> {
     let root = TempDir::new()?;
     put(root.path(), ".impeccable/design.json", design)?;
@@ -44,16 +46,11 @@ fn repository(design: &str, document: &str) -> Result<TempDir, Box<dyn Error>> {
         "android-native/design-system/src/main/res/font/manrope_regular.ttf",
         "",
     )?;
-    write(root.path())?;
     Ok(root)
 }
 
 fn clean() -> Result<TempDir, Box<dyn Error>> {
     repository(&fixture("design.json")?, &fixture("DESIGN.md")?)
-}
-
-fn generated(root: &Path, name: &str) -> PathBuf {
-    root.join(OUTPUT_DIR).join(name)
 }
 
 fn violations(root: &Path) -> Result<String, Box<dyn Error>> {
@@ -68,97 +65,126 @@ fn a_consistent_repository_passes() {
     );
 }
 
-fn text(name: &str) -> Result<String, Box<dyn Error>> {
-    let root = clean()?;
-    Ok(std::fs::read_to_string(generated(root.path(), name))?)
+/// What `tools design migrate` writes of the fixture, as far as the enrichment reads it.
+fn migrated() -> String {
+    let token = || json!({ "$extensions": { "tools.design": { "platforms": {} } } });
+    json!({
+        "$description": "Design tokens",
+        "color": { "$type": "color", "color/bg": token(), "color/menu": token() },
+        "typography": { "Corpo/Padrão": token() },
+        "radius": { "radius/sm": token() },
+        "effects": { "Vidro/Leve": token() },
+        "readerThemes": { "leitura/fundo": token() },
+    })
+    .to_string()
 }
 
-#[test]
-fn each_theme_gets_a_colour_scheme() {
-    let schemes = text("GeneratedColorSchemes.kt").expect("generated file");
-    assert!(schemes.contains("internal val DarkColorScheme: ColorScheme = darkColorScheme("));
-    assert!(schemes.contains("internal val LightColorScheme: ColorScheme = lightColorScheme("));
-    assert!(schemes.contains("    surface = Color(0xFF000212),"));
+fn enriched(design: &str) -> Result<Value, Box<dyn Error>> {
+    let root = repository(design, &fixture("DESIGN.md")?)?;
+    Ok(serde_json::from_str(&tokens_for_generation(
+        root.path(),
+        &migrated(),
+    )?)?)
 }
 
-#[test]
-fn the_extra_colours_and_the_gradient_are_generated() {
-    let extras = text("GeneratedGatunoColors.kt").expect("generated file");
-    assert!(extras.contains("    menu = Color(0xCC000212),"));
-    assert!(extras.contains("GradientStop(0.55f, Color(0xFF000212))"));
+/// The value at the JSON pointer `path`, `null` when there is none.
+fn value_at(tokens: &Value, path: &str) -> Value {
+    tokens.pointer(path).cloned().unwrap_or_default()
 }
 
-#[test]
-fn the_reader_palettes_dimensions_and_fonts_are_generated() {
-    assert!(
-        text("GeneratedReaderPalettes.kt")
-            .expect("generated file")
-            .contains("val Padrao = ReaderPalette(")
-    );
-    assert!(
-        text("GeneratedDimensions.kt")
-            .expect("generated file")
-            .contains("object GatunoRadius {\n    val sm = 4.dp")
-    );
-    assert!(
-        text("GeneratedFonts.kt")
-            .expect("generated file")
-            .contains("Font(R.font.manrope_regular, FontWeight(400))")
-    );
-}
-
-#[test]
-fn running_the_generator_twice_gives_the_same_bytes() {
-    let root = clean().expect("setup");
-    let before = std::fs::read(generated(root.path(), "GeneratedColorSchemes.kt")).expect("setup");
-    write(root.path()).expect("setup");
-    assert_eq!(
-        std::fs::read(generated(root.path(), "GeneratedColorSchemes.kt")).expect("setup"),
-        before
-    );
-}
-
-#[test]
-fn a_hand_edited_generated_file_is_stale() {
-    let root = clean().expect("setup");
-    let path = generated(root.path(), "GeneratedDimensions.kt");
-    std::fs::write(
-        &path,
-        format!(
-            "{}// edit\n",
-            std::fs::read_to_string(&path).expect("setup")
-        ),
+fn compose_of(tokens: &Value, group: &str, key: &str) -> Value {
+    // `/` inside a key is `~1` in a JSON pointer.
+    let key = key.replace('/', "~1");
+    value_at(
+        tokens,
+        &format!("/{group}/{key}/$extensions/tools.design/platforms/compose"),
     )
-    .expect("setup");
-    assert!(
-        violations(root.path())
-            .expect("setup")
-            .contains("GeneratedDimensions.kt is stale")
-    );
 }
 
 #[test]
-fn a_token_changed_in_the_json_makes_the_committed_kotlin_stale() {
-    let root = clean().expect("setup");
-    let design = fixture("design.json")
-        .expect("setup")
-        .replace("#eeeeee", "#efefef");
-    put(root.path(), ".impeccable/design.json", &design).expect("setup");
-    assert!(
-        violations(root.path())
-            .expect("setup")
-            .contains("GeneratedColorSchemes.kt is stale")
+fn each_token_gets_its_compose_mapping() {
+    let tokens = enriched(&fixture("design.json").expect("setup")).expect("enriched");
+    assert_eq!(
+        compose_of(&tokens, "color", "color/bg"),
+        json!({ "status": "match", "target": "colorScheme.surface + colorScheme.background" })
     );
+    assert_eq!(
+        value_at(&compose_of(&tokens, "radius", "radius/sm"), "/target"),
+        "GatunoRadius.sm"
+    );
+    assert_eq!(
+        value_at(
+            &compose_of(&tokens, "readerThemes", "leitura/fundo"),
+            "/target"
+        ),
+        "ReaderPalette.background"
+    );
+    assert_eq!(
+        compose_of(&tokens, "effects", "Vidro/Leve"),
+        json!({ "status": "missing" })
+    );
+    assert_eq!(value_at(&tokens, "/color/$type"), "color");
 }
 
 #[test]
-fn a_missing_generated_file_is_stale() {
-    let root = clean().expect("setup");
-    std::fs::remove_file(generated(root.path(), "GeneratedFonts.kt")).expect("setup");
+fn the_templates_get_the_roles_themes_fonts_and_gradient() {
+    let tokens = enriched(&fixture("design.json").expect("setup")).expect("enriched");
+    let shared = value_at(&tokens, "/$extensions/gatuno.compose");
+    assert_eq!(
+        value_at(&shared, "/roles"),
+        json!([
+            { "role": "background", "token": "color/bg" },
+            { "role": "surface", "token": "color/bg" },
+        ])
+    );
+    assert_eq!(
+        value_at(&shared, "/readerModes"),
+        json!([{ "name": "Padrão", "property": "Padrao" }])
+    );
+    assert_eq!(value_at(&shared, "/themes/1/property"), "Light");
+    assert_eq!(
+        value_at(&shared, "/fonts"),
+        json!([{ "property": "Manrope", "files": [{ "resource": "manrope_regular", "weight": 400 }] }])
+    );
+    assert_eq!(value_at(&shared, "/gradient/1/position"), "0.55f");
+}
+
+#[test]
+fn a_text_style_keeps_the_line_height_as_the_design_states_it() {
+    let design = fixture("design.json").expect("setup");
+    let percent = enriched(&design).expect("enriched");
+    let style = |tokens: &Value| {
+        value_at(
+            tokens,
+            "/typography/Corpo~1Padrão/$extensions/gatuno.compose",
+        )
+    };
+    assert_eq!(
+        value_at(&style(&percent), "/lineHeight"),
+        "(16f * 160 / 100).sp"
+    );
+    assert_eq!(value_at(&style(&percent), "/family"), "Manrope");
+    let fixed = enriched(&design.replace("\"lineHeightPercent\": 160", "\"lineHeightPx\": 24"))
+        .expect("enriched");
+    assert_eq!(value_at(&style(&fixed), "/lineHeight"), "24.sp");
+}
+
+#[test]
+fn a_design_without_what_a_template_writes_is_rejected() {
+    let design = fixture("design.json").expect("setup");
+    let no_height = design.replace("\"lineHeightPercent\": 160,", "");
     assert!(
-        violations(root.path())
-            .expect("setup")
-            .contains("GeneratedFonts.kt is stale or missing")
+        enriched(&no_height)
+            .expect_err("no line height")
+            .to_string()
+            .contains("has no line height")
+    );
+    let no_gradient = design.replace("GatunoColors.backgroundGradient", "GatunoColors.other");
+    assert!(
+        enriched(&no_gradient)
+            .expect_err("no gradient")
+            .to_string()
+            .contains("no paint style targets")
     );
 }
 
